@@ -1,13 +1,25 @@
 {
   "$schema": "https://mintlify.com/docs.json",
-  "theme": "mint",
+  "theme": "maple",
   "version": 2,
   "name": "LangBraid",
   "description": "Agents in Java that pause, resume and explain themselves.",
   "colors": {
-    "primary": "#C2410C",
-    "light": "#FFC128",
-    "dark": "#9A3412"
+    "primary": "#8A6D00",
+    "light": "#FFDE59",
+    "dark": "#745A00"
+  },
+  "background": {
+    "color": {
+      "light": "#FCFCFC",
+      "dark": "#1D1D1F"
+    }
+  },
+  "fonts": {
+    "family": "Geist"
+  },
+  "appearance": {
+    "default": "light"
   },
   "favicon": "/favicon.png",
   "logo": {
@@ -35,7 +47,13 @@
         "groups": [
           {
             "group": "Get started",
-            "pages": ["index", "why-langbraid", "quickstart", "installation", "concepts"]
+            "pages": [
+              "index",
+              "why-langbraid",
+              "quickstart",
+              "installation",
+              "concepts"
+            ]
           },
           {
             "group": "Tutorials",
@@ -58,7 +76,10 @@
           },
           {
             "group": "Examples",
-            "pages": ["examples/runnable-examples", "examples/recipes"]
+            "pages": [
+              "examples/runnable-examples",
+              "examples/recipes"
+            ]
           }
         ]
       },
@@ -79,11 +100,16 @@
           },
           {
             "group": "Run stores",
-            "pages": ["integrations/stores/in-memory", "integrations/stores/postgres"]
+            "pages": [
+              "integrations/stores/in-memory",
+              "integrations/stores/postgres"
+            ]
           },
           {
             "group": "Observability",
-            "pages": ["integrations/observability/opentelemetry"]
+            "pages": [
+              "integrations/observability/opentelemetry"
+            ]
           }
         ]
       },
@@ -137,7 +163,9 @@
           },
           {
             "group": "Formats",
-            "pages": ["reference/run-record-format"]
+            "pages": [
+              "reference/run-record-format"
+            ]
           },
           {
             "group": "Project",
@@ -168,7 +196,16 @@
     }
   },
   "contextual": {
-    "options": ["copy", "view", "chatgpt", "claude", "perplexity", "mcp", "cursor", "vscode"]
+    "options": [
+      "copy",
+      "view",
+      "chatgpt",
+      "claude",
+      "perplexity",
+      "mcp",
+      "cursor",
+      "vscode"
+    ]
   },
   "footer": {
     "socials": {
