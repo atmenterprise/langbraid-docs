@@ -1,6 +1,6 @@
 {
   "$schema": "https://mintlify.com/docs.json",
-  "theme": "maple",
+  "theme": "mint",
   "version": 2,
   "name": "LangBraid",
   "description": "Agents in Java that pause, resume and explain themselves.",
