@@ -1,0 +1,130 @@
+---
+title: "Run record format"
+description: "The documented JSON format of an exported run: its sections, captured values, operations and the rules for readers."
+icon: "file-code"
+---
+
+A run record is the complete, documented export of one run, for people and programs that need to explain it. Get one with `agent.runRecord(runId)` or `RunRecordExporter`, and write it with `record.toJson()`. See [Run records](/tutorials/run-records) for how to use them.
+
+| | |
+| --- | --- |
+| Format | `langbraid.run-record` |
+| Version | `0.1-draft` |
+| Schema | `spec/run-record.schema.json` (JSON Schema 2020-12) in the repository |
+
+<Note>
+  The format is a draft until LangBraid 0.1.0 is released. After that, changes follow the [stability policy](/reference/stability).
+</Note>
+
+## Shape
+
+```json
+{
+  "format": "langbraid.run-record",
+  "version": "0.1-draft",
+  "run": { ... },
+  "conversation": { ... },
+  "operations": [ ... ]
+}
+```
+
+| Section | Contents |
+| --- | --- |
+| `run` | Who ran, how it ended, when, its answer or error, its limit and total usage |
+| `conversation` | The instructions, tools and every message, in order |
+| `operations` | Every model call and tool call, ordered by start, with what caused each |
+
+## run
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `id` | string | The run ID |
+| `parentRunId`, `parentOperationId` | string | The run and tool call that started this run, for agents called as tools |
+| `agent.name` | string | The agent's name |
+| `agent.fingerprint` | string | A hash of the instructions, tools and output schema |
+| `status` | enum | `running`, `awaiting_decision`, `completed`, `limit_reached`, `failed`, `cancelled` |
+| `startedAt`, `endedAt` | date-time | |
+| `traceIds` | string[] | One per run segment, oldest first, if traced |
+| `output` | captured | The answer, as text or JSON |
+| `error` | captured | Why the run failed |
+| `limit` | object | `name`, `allowed` and `used`, when a limit was reached |
+| `usage` | object | `inputTokens`, `outputTokens` |
+
+## Captured values
+
+Any value that can contain sensitive data is a *captured value*:
+
+```json
+{ "state": "recorded", "value": "Write a note and save it." }
+{ "state": "redacted", "reason": "customer data" }
+{ "state": "not_recorded", "reason": "The provider returned no readable reasoning." }
+```
+
+`value` is present only when `state` is `recorded`. Readers must never treat a redacted or unrecorded value as empty.
+
+## conversation
+
+| Field | Meaning |
+| --- | --- |
+| `instructions` | Captured. The system prompt. |
+| `tools` | `name`, `description`, `effect` and `inputSchema` of each tool |
+| `messages` | Each has a `role` (`user`, `assistant`, `tool`) and `parts` |
+
+| Part type | Fields |
+| --- | --- |
+| `text` | `text` (captured) |
+| `reasoning` | `text` (captured). The model's own account, not verified evidence. |
+| `tool_call` | `toolCallId`, `name`, `arguments` (captured) |
+| `tool_result` | `toolCallId`, `content` (captured), `isError` |
+| `opaque` | `provider`. Content only that provider understands; not exported. |
+
+The instructions and tools are fixed for a run, and messages are only ever appended. So a model call is described by how many messages it sent, rather than by a copy of them.
+
+## operations
+
+Every operation has `id`, `type`, `status`, `startedAt`, an optional `endedAt`, and `causedBy`: the operations that led directly to it. The first model call has no `causedBy`. A model call after parallel tool calls lists all of them.
+
+### model_call
+
+| Field | Meaning |
+| --- | --- |
+| `provider`, `model` | The model asked for |
+| `status` | `running`, `succeeded`, `failed`, `cancelled` |
+| `request.messageCount` | The call sent the instructions, the tools and this many messages from the start of the conversation |
+| `request.maxOutputTokens` | |
+| `request.outputSchema` | The JSON Schema the answer had to follow, if any |
+| `attempts` | Each attempt: `startedAt`, `endedAt`, `outcome`, `error` (captured), and `changedRequest` if an interceptor changed what was sent |
+| `responseMessage` | Index of the response in `conversation.messages` |
+| `stopReason` | `complete`, `tool_calls`, `max_tokens`, `refused`, `other` |
+| `usage` | `inputTokens`, `outputTokens` |
+
+### tool_call
+
+| Field | Meaning |
+| --- | --- |
+| `toolCallId`, `tool`, `effect` | Which call, which tool, and its effect: `read_only`, `idempotent`, `side_effect` |
+| `status` | `awaiting_decision`, `running`, `succeeded`, `failed`, `rejected`, `interrupted`, `cancelled` |
+| `arguments` | Captured. What the tool actually received, after any replacement. |
+| `result` | Captured. Required when succeeded or failed. |
+| `idempotencyKey` | For `idempotent` tools |
+| `childRunId` | The run started by this call, if it called another agent |
+| `sources` | `title` and `uri` of each source the tool reported |
+| `decision` | `outcome` (`approved`, `rejected`, `arguments_replaced`), `decidedBy`, `decidedAt`, `reason` and `originalArguments` (both captured). Required when rejected. |
+
+`interrupted` means the tool started but its process ended before it finished.
+
+## Rules for readers
+
+1. Ignore fields, operation types and part types you don't know. New ones may be added in minor versions.
+2. Check `format`, and that `version` is one you support.
+3. Never treat a `redacted` or `not_recorded` value as empty.
+4. Treat `reasoning` as the model's own account, not as evidence of why it acted.
+
+## Related formats
+
+| Format | Get it with | Schema |
+| --- | --- | --- |
+| Run events | `RunEventJson.write(event)` | `spec/run-event.schema.json`. See [Run events](/reference/run-events#json-format). |
+| Run graph | `RunGraph.of(record).toJson()` | `spec/run-graph.schema.json`: `nodes` (`id`, `type`, `label`, `status`, `childRunId`) and `edges` (`from`, `to`) |
+
+Each schema comes with `valid-` and `invalid-` example files in `spec/examples/`, which LangBraid's build checks. Use them to test your own readers.

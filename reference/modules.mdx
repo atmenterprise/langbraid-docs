@@ -1,0 +1,68 @@
+---
+title: "Modules"
+description: "Every LangBraid artifact: what it contains, what it depends on, and its Java module name."
+icon: "cubes"
+---
+
+import Prerelease from "/snippets/prerelease.mdx";
+
+<Prerelease />
+
+All modules share the group ID `uk.appsthatmatter.langbraid` and one version. Import the BOM and leave versions out of the individual dependencies:
+
+```xml
+<dependencyManagement>
+  <dependencies>
+    <dependency>
+      <groupId>uk.appsthatmatter.langbraid</groupId>
+      <artifactId>langbraid-bom</artifactId>
+      <version>0.1.0-SNAPSHOT</version>
+      <type>pom</type>
+      <scope>import</scope>
+    </dependency>
+  </dependencies>
+</dependencyManagement>
+```
+
+## Artifacts
+
+| Artifact | Contains | Main classes | Depends on |
+| --- | --- | --- | --- |
+| `langbraid-bom` | Versions of every module | | |
+| `langbraid-core` | Agents, tools, the agent loop, journal, run records | `Agent`, `Tools`, `RunResult`, `RunRecordExporter` | SLF4J, Jackson 2 |
+| `langbraid-test` | Scripted models, record and replay, contract tests | `ScriptedModel`, `RecordingModel`, `ReplayModel`, `ChatModelContract`, `RunStoreContract` | core, JUnit 5, a JSON Schema validator |
+| `langbraid-anthropic` | Claude | `ClaudeModel` | core, Anthropic Java SDK |
+| `langbraid-openai` | OpenAI, through the Responses API | `OpenAiModel` | core, OpenAI Java SDK |
+| `langbraid-gemini` | Gemini, through the Gemini API or Vertex AI | `GeminiModel` | core, Google Gen AI Java SDK |
+| `langbraid-ollama` | Local models with Ollama | `OllamaModel` | core (JDK HTTP client) |
+| `langbraid-huggingface` | Hugging Face Inference Providers and compatible servers | `HuggingFaceModel` | core (JDK HTTP client) |
+| `langbraid-postgres` | Durable run store in PostgreSQL | `PostgresRunStore` | core, JDBC driver of your choice |
+| `langbraid-otel` | OpenTelemetry traces and metrics | `OpenTelemetryObserver` | core, OpenTelemetry API |
+
+## Java module names
+
+Each jar declares an automatic module name, which is its root package:
+
+| Artifact | Module name |
+| --- | --- |
+| `langbraid-core` | `uk.appsthatmatter.langbraid.core` |
+| `langbraid-test` | `uk.appsthatmatter.langbraid.test` |
+| `langbraid-anthropic` | `uk.appsthatmatter.langbraid.anthropic` |
+| `langbraid-openai` | `uk.appsthatmatter.langbraid.openai` |
+| `langbraid-gemini` | `uk.appsthatmatter.langbraid.gemini` |
+| `langbraid-ollama` | `uk.appsthatmatter.langbraid.ollama` |
+| `langbraid-huggingface` | `uk.appsthatmatter.langbraid.huggingface` |
+| `langbraid-postgres` | `uk.appsthatmatter.langbraid.postgres` |
+| `langbraid-otel` | `uk.appsthatmatter.langbraid.otel` |
+
+In a modular application, open the packages that hold your tool input and output records to `uk.appsthatmatter.langbraid.core`, which reads them by reflection. See [Installation](/installation).
+
+## Public API
+
+Only packages without `internal` in their name are public API. Classes in `internal` packages can change in any release, and are left out of the Javadoc.
+
+## Requirements
+
+- Java 21 or later.
+- `langbraid-postgres`: tests run against PostgreSQL 17. Add a JDBC driver, such as `org.postgresql:postgresql`.
+- `langbraid-otel`: an OpenTelemetry SDK, set up by your application.

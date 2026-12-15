@@ -1,0 +1,72 @@
+---
+title: "Run events"
+description: "Every event a run streams, its fields, and its JSON format for sending to other programs."
+icon: "bolt"
+---
+
+Pass a `Consumer<RunEvent>` to `run` or `resume` to receive events as they happen. See [Streaming](/tutorials/streaming) for how to use them.
+
+## Events
+
+| Event | Fields | Sent when |
+| --- | --- | --- |
+| `RunStarted` | `agentName`, `resumed` | A run starts or resumes |
+| `ReasoningDelta` | `text` | The model streams some of its reasoning |
+| `TextDelta` | `text` | The model streams some of its answer |
+| `AttemptDiscarded` | | A model call is retried: discard the text streamed by this call so far |
+| `MessageCompleted` | `messageIndex` | A model's message is complete and saved |
+| `ToolStarted` | `toolName` | A tool starts |
+| `ToolFinished` | `toolName`, `status` | A tool finishes: `SUCCEEDED`, `FAILED` or `REJECTED` |
+| `DecisionRequested` | `pending` | A tool call waits for a person |
+| `RunFinished` | `status` | The run ends or pauses: `COMPLETED`, `AWAITING_DECISION`, `LIMIT_REACHED`, `CANCELLED` or `FAILED` |
+
+New events may be added in later versions. Always handle unknown ones, for example with a `default` branch.
+
+## The header
+
+Every event has a `header()`, with shortcuts on the event itself:
+
+| Field | Shortcut | Meaning |
+| --- | --- | --- |
+| `runId` | `runId()` | The run the event belongs to |
+| `sequence` | | Starts at 0 when a run starts or resumes, and increases by one for each event |
+| `at` | | When it happened |
+| `callId` | `callId()` | The model or tool call it is about, or null if it is about the whole run |
+| `parentCallId` | `parentCallId()` | The call that contains this one, or null. It can belong to the run that called this one. |
+
+Events from agents called as tools arrive in the same stream under their own run ID, with `parentCallId` set to the calling tool call.
+
+## Delivery
+
+- Events from one run arrive one at a time, in order.
+- They are delivered on the run's threads. Return quickly, or hand them to a queue.
+- An exception thrown by the consumer is logged and ignored.
+- Streamed text isn't saved. `MessageCompleted` means the complete message is saved, and `messageIndex` points to it in the run record's conversation.
+
+## JSON format
+
+`RunEventJson.write(event)` turns an event into one line of JSON, for server-sent events, logs or other languages:
+
+```java
+agent.run(input, event -> sse.send(RunEventJson.write(event)));
+```
+
+```json
+{"version":"0.1-draft","runId":"run-2","sequence":0,"at":"2026-12-14T10:00:00Z","type":"text_delta","operationId":"op-1","text":"Hel"}
+```
+
+| JSON field | Java |
+| --- | --- |
+| `version` | Format version, `0.1-draft` |
+| `runId`, `sequence`, `at` | From the header |
+| `type` | `run_started`, `reasoning_delta`, `text_delta`, `attempt_discarded`, `message_completed`, `tool_started`, `tool_finished`, `decision_requested`, `run_finished` |
+| `operationId` | `callId` |
+| `parentId` | `parentCallId` |
+| `agent`, `resumed` | `run_started` |
+| `text` | `text_delta`, `reasoning_delta` |
+| `messageIndex` | `message_completed` |
+| `tool` | `tool_started`, `tool_finished`, `decision_requested` |
+| `status` | `tool_finished`, `run_finished`, in lower case |
+| `reason` | `decision_requested`: `approval_required` or `outcome_unknown` |
+
+Readers must ignore event types and fields they don't know. The schema is `spec/run-event.schema.json` in the repository, with example files.

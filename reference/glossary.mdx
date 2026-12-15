@@ -1,0 +1,101 @@
+---
+title: "Glossary"
+description: "The terms used across LangBraid's documentation and API."
+icon: "book"
+---
+
+<ResponseField name="Agent">
+  A model with instructions, tools and an output type. Build one with `Agent.builder(name)`, then run it many times. See [Agents](/tutorials/agents).
+</ResponseField>
+
+<ResponseField name="Agent loop">
+  The single loop that runs every agent: call the model, run the tools it asks for, and repeat until it answers. See [The agent loop](/developer/agent-loop).
+</ResponseField>
+
+<ResponseField name="Answer tool">
+  A tool named `submit_answer` that LangBraid adds when the agent has a typed output and the model has no native structured output. The model answers by calling it.
+</ResponseField>
+
+<ResponseField name="Capability">
+  An optional feature a model reports in `ModelInfo`: `TOOLS` or `STRUCTURED_OUTPUT`. An agent that needs one its model lacks fails to build.
+</ResponseField>
+
+<ResponseField name="Captured value">
+  A value in a run record that is `recorded`, `redacted` or `not_recorded`. See [Run record format](/reference/run-record-format#captured-values).
+</ResponseField>
+
+<ResponseField name="Cassette">
+  A file of recorded HTTP traffic that provider contract tests replay, so they run offline.
+</ResponseField>
+
+<ResponseField name="Decision">
+  A person's answer to a pending tool call: approve, reject, or replace its arguments.
+</ResponseField>
+
+<ResponseField name="Effect">
+  What running a tool does to the world: `READ_ONLY`, `IDEMPOTENT` or `SIDE_EFFECT`. It decides what happens to the tool after a crash.
+</ResponseField>
+
+<ResponseField name="Fingerprint">
+  A hash of an agent's instructions, tools and output schema, used to tell whether the agent changed while a run was paused.
+</ResponseField>
+
+<ResponseField name="Idempotency key">
+  A key that stays the same each time one tool call is run again. `IDEMPOTENT` tools pass it on so a repeated call has no extra effect.
+</ResponseField>
+
+<ResponseField name="Interceptor">
+  Code wrapped around every model call or tool call, to check, change or block it. See [Interceptors](/tutorials/interceptors).
+</ResponseField>
+
+<ResponseField name="Journal">
+  The append-only list of everything that happened in a run, kept in a run store. Resume reads it. See [Journal and resume](/developer/journal-and-resume).
+</ResponseField>
+
+<ResponseField name="Limit">
+  A bound on a run: model calls, tokens, time or depth. A run that reaches one stops with `LimitReached`.
+</ResponseField>
+
+<ResponseField name="Operation">
+  A model call or a tool call in a run record.
+</ResponseField>
+
+<ResponseField name="Pending decision">
+  A tool call that waits for a person, with the reason: `APPROVAL_REQUIRED` or `OUTCOME_UNKNOWN`.
+</ResponseField>
+
+<ResponseField name="Provider data">
+  Content only one model provider understands, such as a reasoning signature. It is kept and sent back only to that provider.
+</ResponseField>
+
+<ResponseField name="Repair">
+  A message asking the model to correct an answer that didn't match the output type.
+</ResponseField>
+
+<ResponseField name="Run">
+  One execution of an agent on one input, identified by a `RunId`. It can pause and resume many times.
+</ResponseField>
+
+<ResponseField name="Run event">
+  Something that happened during a run, streamed as it happens. See [Run events](/reference/run-events).
+</ResponseField>
+
+<ResponseField name="Run graph">
+  The calls in a run and what caused each, as Mermaid or JSON.
+</ResponseField>
+
+<ResponseField name="Run record">
+  The documented, versioned export of a run, for explaining it. See [Run records](/tutorials/run-records).
+</ResponseField>
+
+<ResponseField name="Run store">
+  Where journals are kept: in memory, in PostgreSQL, or your own `RunStore`.
+</ResponseField>
+
+<ResponseField name="Segment">
+  One stretch of a run between starting or resuming and ending or pausing. Each segment has its own trace.
+</ResponseField>
+
+<ResponseField name="Timeline">
+  A plain-text account of a run, made from its run record with `RunTimeline.render`.
+</ResponseField>

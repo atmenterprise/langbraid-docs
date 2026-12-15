@@ -1,0 +1,99 @@
+---
+title: "Observability"
+description: "Trace runs and measure models and tools with OpenTelemetry, and connect traces to run records."
+icon: "chart-line"
+---
+
+LangBraid reports runs to [OpenTelemetry](https://opentelemetry.io) through the `langbraid-otel` module. Traces and metrics go to any collector or backend that accepts OpenTelemetry: Jaeger, Grafana Tempo, Honeycomb, Datadog and others.
+
+## Add telemetry to an agent
+
+```java
+OpenTelemetry openTelemetry = AutoConfiguredOpenTelemetrySdk.initialize().getOpenTelemetrySdk();
+
+Agent<String> agent = Agent.builder("writer")
+        .model(model)
+        .observer(OpenTelemetryObserver.create(openTelemetry))
+        .build();
+```
+
+`langbraid-otel` depends only on the OpenTelemetry API. Your application configures the SDK and its exporters. `AutoConfiguredOpenTelemetrySdk` reads the standard `OTEL_*` environment variables:
+
+```bash
+export OTEL_SERVICE_NAME=support-agent
+export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318
+export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+```
+
+## What you see
+
+A run with a tool and a nested agent produces spans like these:
+
+```mermaid
+flowchart TD
+    R["invoke_agent forecaster"] --> C1["chat qwen3:1.7b"]
+    R --> T1["execute_tool weather"]
+    R --> T2["execute_tool advisor"]
+    T2 --> N["invoke_agent advisor"]
+    N --> C2["chat qwen3:1.7b"]
+    R --> C3["chat qwen3:1.7b"]
+```
+
+| Span | Name | Parent |
+| --- | --- | --- |
+| A run, or one segment of a resumed run | `invoke_agent <agent>` | Your current span, if any |
+| A model call | `chat <model>` | The run |
+| A tool call | `execute_tool <tool>` | The run |
+| A nested agent | `invoke_agent <agent>` | The tool call that started it |
+
+Attributes follow the OpenTelemetry GenAI semantic conventions, such as `gen_ai.request.model` and `gen_ai.usage.input_tokens`.
+
+The tool call's span is current while the tool runs, so spans that your own code creates inside a tool, such as HTTP or database calls, become its children.
+
+## Metrics
+
+| Metric | Unit | What it measures |
+| --- | --- | --- |
+| `gen_ai.client.operation.duration` | s | Model calls |
+| `gen_ai.client.token.usage` | `{token}` | Input and output tokens per model call |
+| `langbraid.model.time_to_first_output` | s | Time to the first streamed output |
+| `langbraid.run.duration` | s | Run segments, by agent and outcome |
+| `langbraid.tool.duration` | s | Tool calls, by tool and outcome |
+
+Metrics never use run IDs or user input as attributes, so the number of time series stays small.
+
+## Prompt and tool content
+
+Content is left out by default, because traces are often kept longer and shared more widely than the data they describe. To include prompts, answers, tool arguments and results:
+
+```java
+OpenTelemetryObserver.create(openTelemetry).withContent()
+```
+
+## Paused and resumed runs
+
+A run that waits for approval ends its span. Resuming starts a new trace, linked to the previous one, so no span stays open for days.
+
+## From a trace to a run record
+
+Each run segment's trace ID is saved in the journal. The [run record](/tutorials/run-records) lists them as `traceIds`, and `RunTimeline` prints them. Go from a slow trace in your backend to the record that explains it, and back.
+
+## If telemetry fails
+
+Telemetry never fails or slows a run. Observer exceptions are logged and ignored, and the OpenTelemetry SDK exports in the background. If the collector is down, the SDK logs export errors and the run carries on.
+
+## Try it locally
+
+Start any collector that accepts OTLP over HTTP on port 4318, for example `otel/opentelemetry-collector` with the `debug` exporter. Then run `TelemetryExample` from the repository:
+
+```bash
+mvn -q -pl examples exec:java \
+  -Dexec.mainClass=uk.appsthatmatter.langbraid.examples.telemetry.TelemetryExample \
+  -Dexec.args="ollama"
+```
+
+The trace ID in the printed timeline matches the one the collector shows. See [OpenTelemetry](/integrations/observability/opentelemetry) for the full configuration.
+
+## Your own observer
+
+`OpenTelemetryObserver` is one implementation of `RunObserver`. To send runs somewhere else, see [Custom observers](/developer/custom-observer).

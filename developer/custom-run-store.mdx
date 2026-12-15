@@ -1,0 +1,148 @@
+---
+title: "Custom run stores"
+description: "Keep run journals in another database by implementing RunStore, and prove it with the crash tests."
+icon: "database"
+---
+
+A `RunStore` keeps each run's journal. LangBraid includes an in-memory store and a PostgreSQL store. To use another database, implement two methods.
+
+## The interface
+
+```java
+public interface RunStore {
+    void append(RunId run, long expectedSequence, List<JournalEntry> entries) throws ConflictException;
+    List<JournalEntry> read(RunId run);
+}
+```
+
+| Method | Must |
+| --- | --- |
+| `append` | Write all the entries or none, and only if the run has exactly `expectedSequence` entries. Otherwise throw `ConflictException(run, expected, actual)`. |
+| `read` | Return the run's entries in order, or an empty list for an unknown run |
+
+Stores must be safe to use from many threads, and keep every field of every entry exactly as given: `sequence`, `at`, `formatVersion`, `type` and `dataJson`.
+
+## The conditional append
+
+The condition on `append` is what stops two workers resuming the same run from both continuing. Use your database's strongest tool for it:
+
+| Database | How |
+| --- | --- |
+| SQL | A primary key on `(run_id, sequence)`, and all entries in one transaction. A duplicate key means a conflict. This is how `PostgresRunStore` works. |
+| Document stores | A conditional write on the run's entry count or version |
+| Key-value stores | Compare-and-set on the run's length |
+
+Don't read the count and then write: another process can write in between.
+
+## An example in JDBC
+
+```java expandable
+public final class JdbcRunStore implements RunStore {
+
+    private final DataSource dataSource;
+
+    public JdbcRunStore(DataSource dataSource) {
+        this.dataSource = dataSource;
+    }
+
+    @Override
+    public void append(RunId run, long expectedSequence, List<JournalEntry> entries) {
+        try (Connection connection = dataSource.getConnection()) {
+            connection.setAutoCommit(false);
+            try (PreparedStatement insert = connection.prepareStatement(
+                    "insert into journal (run_id, sequence, at, format_version, type, data)"
+                            + " values (?, ?, ?, ?, ?, ?)")) {
+                long next = expectedSequence;
+                for (JournalEntry entry : entries) {
+                    if (entry.sequence() != next++) {
+                        throw new IllegalArgumentException("Entries must follow on");
+                    }
+                    insert.setString(1, run.value());
+                    insert.setLong(2, entry.sequence());
+                    insert.setObject(3, entry.at().atOffset(ZoneOffset.UTC));
+                    insert.setInt(4, entry.formatVersion());
+                    insert.setString(5, entry.type());
+                    insert.setString(6, entry.dataJson());
+                    insert.addBatch();
+                }
+                // Also refuse a gap: the run must have exactly expectedSequence entries.
+                if (count(connection, run) != expectedSequence) {
+                    connection.rollback();
+                    throw new ConflictException(run, expectedSequence, count(connection, run));
+                }
+                insert.executeBatch();
+                connection.commit();
+            } catch (SQLException e) {
+                connection.rollback();
+                if (isDuplicateKey(e)) {
+                    throw new ConflictException(run, expectedSequence, count(connection, run));
+                }
+                throw new RunStoreException("Cannot append to " + run, e);
+            }
+        } catch (SQLException e) {
+            throw new RunStoreException("Cannot append to " + run, e);
+        }
+    }
+
+    @Override
+    public List<JournalEntry> read(RunId run) {
+        try (Connection connection = dataSource.getConnection();
+                PreparedStatement select = connection.prepareStatement(
+                        "select sequence, at, format_version, type, data from journal"
+                                + " where run_id = ? order by sequence")) {
+            select.setString(1, run.value());
+            try (ResultSet rows = select.executeQuery()) {
+                List<JournalEntry> entries = new ArrayList<>();
+                while (rows.next()) {
+                    entries.add(new JournalEntry(
+                            rows.getLong(1),
+                            rows.getObject(2, OffsetDateTime.class).toInstant(),
+                            rows.getInt(3),
+                            rows.getString(4),
+                            rows.getString(5)));
+                }
+                return entries;
+            }
+        } catch (SQLException e) {
+            throw new RunStoreException("Cannot read " + run, e);
+        }
+    }
+
+    private static long count(Connection connection, RunId run) throws SQLException {
+        try (PreparedStatement select = connection.prepareStatement(
+                "select count(*) from journal where run_id = ?")) {
+            select.setString(1, run.value());
+            try (ResultSet rows = select.executeQuery()) {
+                rows.next();
+                return rows.getLong(1);
+            }
+        }
+    }
+
+    private static boolean isDuplicateKey(SQLException e) {
+        return "23505".equals(e.getSQLState());   // PostgreSQL's unique_violation
+    }
+}
+```
+
+The primary key catches two writers racing for the same position. The count check catches a writer that is behind.
+
+## Prove it with the contract tests
+
+```java
+class JdbcRunStoreTest extends RunStoreContract {
+
+    @Override
+    protected RunStore store() {
+        return new JdbcRunStore(dataSource);
+    }
+}
+```
+
+`RunStoreContract` checks reading, writing, conflicts and many concurrent writers, then runs the crash tests: it stops a run before and after every journal write and resumes it, and checks that no side effect is ever silently repeated. Return a fresh, empty store from each call to `store()`. See [Contract tests](/developer/contract-tests#run-stores).
+
+## Operational advice
+
+- Keep entries exactly: store `dataJson` as text, not a JSON type that reformats it, and `at` with microsecond precision.
+- Index by run ID and sequence; reads are always of one whole run, in order.
+- Provide a way to delete the journals of finished runs. `JournalEntry.endsRun()` is true for the entry that ends a run. A paused run has no such entry yet.

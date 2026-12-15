@@ -1,0 +1,177 @@
+---
+title: "Testing agents"
+description: "Test agents offline and repeatably with a scripted model, record and replay real runs, and check exactly what was sent."
+icon: "flask"
+---
+
+Calling a real model in every test is slow, costs money and gives different answers each time. `langbraid-test` lets you test agents offline:
+
+| Tool | Use it to |
+| --- | --- |
+| `ScriptedModel` | Give prepared replies, and check every request the agent sent |
+| `RecordingModel` and `ReplayModel` | Record a real run once, then replay it in tests |
+| `ChatModelContract`, `RunStoreContract` | Test your own [model provider](/developer/custom-model-provider) or [run store](/developer/custom-run-store) |
+
+Add the module with test scope:
+
+```xml
+<dependency>
+    <groupId>uk.appsthatmatter.langbraid</groupId>
+    <artifactId>langbraid-test</artifactId>
+    <scope>test</scope>
+</dependency>
+```
+
+## Script the model
+
+`ScriptedModel` gives its replies in order, and remembers every request it received.
+
+```java
+import static uk.appsthatmatter.langbraid.test.ScriptedReply.*;
+
+class ForecasterTest {
+
+    record City(String name) {}
+
+    @Test
+    void usesTheWeatherTool() {
+        ScriptedModel model = ScriptedModel.of(
+                toolCalls(toolCall("1", "get_weather", "{\"name\":\"Leeds\"}")),
+                text("Sunny in Leeds."));
+        List<String> asked = new ArrayList<>();
+        Tool weather = Tools.of("get_weather", "Today's weather.", City.class,
+                ToolEffect.READ_ONLY, (city, ctx) -> {
+                    asked.add(city.name());
+                    return "Sunny";
+                });
+        Agent<String> agent = Agent.builder("forecaster").model(model).tools(weather).build();
+
+        assertEquals("Sunny in Leeds.", agent.call("Weather in Leeds?"));
+        assertEquals(List.of("Leeds"), asked);
+    }
+}
+```
+
+### Scripted replies
+
+| Reply | What the model does |
+| --- | --- |
+| `text("Hello, ", "world")` | Streams each chunk, then completes with the whole text |
+| `toolCalls(toolCall(id, name, argumentsJson), ...)` | Asks for one or more tools |
+| `message(stopReason, parts...)` | Replies with exactly these parts and streams nothing |
+| `failure(retryable, chunks...)` | Streams the chunks, then fails |
+| `hang()` | Never answers, until the run is cancelled |
+| `reply.withUsage(new Usage(in, out))` | Reports different token usage |
+
+`ScriptedModel.byTurn(...)` chooses each reply by how many answers the conversation already has, instead of by how often the model was called. Use it for crash and resume tests, where a resumed run must get the same reply that its earlier attempt would have got.
+
+`model.withCapabilities(...)` limits what the model says it supports, for example to test typed answers on a model without structured output.
+
+## Check exactly what was sent
+
+`requests()` returns every `ChatRequest` the model received: instructions, messages, tools, output schema and output limit. Assert on it to catch unintended changes to prompts.
+
+```java
+agent.call("Weather in Leeds?");
+
+ChatRequest first = model.requests().getFirst();
+assertEquals("Use the tools. Answer in one sentence.", first.instructions());
+assertEquals(List.of(Message.user("Weather in Leeds?")), first.messages());
+assertEquals(List.of("get_weather"), first.tools().stream().map(ToolSpec::name).toList());
+```
+
+## Test the paths that matter
+
+<AccordionGroup>
+  <Accordion title="Retries">
+    ```java
+    ScriptedModel model = ScriptedModel.of(
+            failure(true, "Partial"),   // streams, then fails with a temporary error
+            text("Done"));
+    List<RunEvent> events = new ArrayList<>();
+
+    agent(model).run("Hi", events::add);
+
+    assertTrue(events.stream().anyMatch(RunEvent.AttemptDiscarded.class::isInstance));
+    ```
+  </Accordion>
+  <Accordion title="Approvals">
+    ```java
+    ScriptedModel model = ScriptedModel.of(
+            toolCalls(toolCall("1", "save_note", "{\"title\":\"A\",\"body\":\"B\"}")),
+            text("Saved"));
+    Agent<String> writer = Agent.builder("writer").model(model).tools(save)
+            .requireApproval("save_note").build();
+
+    var waiting = assertInstanceOf(RunResult.AwaitingDecision.class, writer.run("Save it"));
+    PendingDecision pending = (PendingDecision) waiting.pending().getFirst();
+    RunResult<String> done = writer.resume(waiting.run(), List.of(pending.approve("test")));
+
+    assertInstanceOf(RunResult.Completed.class, done);
+    ```
+  </Accordion>
+  <Accordion title="Limits">
+    ```java
+    ScriptedModel model = ScriptedModel.of(
+            toolCalls(toolCall("1", "search", "{\"query\":\"a\"}")),
+            toolCalls(toolCall("2", "search", "{\"query\":\"b\"}")),
+            text("Never reached"));
+    Agent<String> agent = Agent.builder("searcher").model(model).tools(search)
+            .limits(Limits.defaults().withMaxModelCalls(2)).build();
+
+    var stopped = assertInstanceOf(RunResult.LimitReached.class, agent.run("Go"));
+    assertEquals(Limit.MODEL_CALLS, stopped.limit());
+    ```
+  </Accordion>
+  <Accordion title="Cancellation">
+    ```java
+    Cancellation cancellation = new Cancellation();
+    Agent<String> agent = Agent.builder("slow").model(ScriptedModel.of(hang())).build();
+
+    Thread.ofVirtual().start(() -> {
+        sleep(100);
+        cancellation.cancel();
+    });
+
+    assertInstanceOf(RunResult.Cancelled.class,
+            agent.run("Hi", RunOptions.defaults().withCancellation(cancellation)));
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Record and replay a real run
+
+Record a run against a real model once, save it, and replay it in CI. `ReplayModel` checks that each request equals one that was recorded, so a change to the agent's instructions, tools or conversation fails the test instead of silently testing something else.
+
+<Steps>
+  <Step title="Record">
+    ```java
+    RecordingModel recording = new RecordingModel(ClaudeModel.builder("claude-opus-5-5").build());
+    agent(recording).call("How does archiving work?");
+    recording.save(Path.of("src/test/resources/runs/archiving.json"));
+    ```
+  </Step>
+  <Step title="Replay in tests">
+    ```java
+    @Test
+    void answersFromTheDocuments() throws IOException {
+        ReplayModel replay = ReplayModel.from(Path.of("src/test/resources/runs/archiving.json"));
+
+        String answer = agent(replay).call("How does archiving work?");
+
+        assertTrue(answer.contains("30 days"));
+        assertTrue(replay.isFinished()); // every recorded call was used
+    }
+    ```
+  </Step>
+</Steps>
+
+Calls may arrive in a different order from the recording, as they can when tools run in parallel. Each recorded call is used once.
+
+<Warning>
+  Recordings contain the prompts, answers and tool results of the run. Don't record runs with personal or secret data, or check the file before you commit it.
+</Warning>
+
+## Evaluate with real models
+
+Scripted tests check your code, not the model's judgement. To check quality, run a set of inputs against a real model outside your unit tests, and inspect the [run records](/tutorials/run-records): which tools were called, with what arguments, and how many tokens it took.

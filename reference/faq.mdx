@@ -1,0 +1,73 @@
+---
+title: "FAQ"
+description: "Answers to common questions about LangBraid: when to use it, models, tools, durability, testing and production use."
+icon: "circle-question"
+---
+
+## General
+
+<AccordionGroup>
+  <Accordion title="What is LangBraid for?">
+    Building LLM agents in Java that call tools, can pause for a person's approval, survive a crash, and can be tested without calling a model. See [Why LangBraid](/why-langbraid).
+  </Accordion>
+  <Accordion title="Is it ready for production?">
+    Not yet. 0.1.0 hasn't been released, and four of the five providers' contract tests still need recording against the live services. Try it, and [report what you find](https://github.com/atmenterprise/langbraid/issues).
+  </Accordion>
+  <Accordion title="How is it different from LangChain4j or Spring AI?">
+    LangBraid does less, on purpose. It has one agent loop instead of chains, no hidden prompts, and no retrieval pipeline or vector stores. In return, every run is journaled so it can pause and resume safely, every step is recorded in a documented format, and agents can be tested offline with scripted models. If you need many integrations, use one of those frameworks; LangBraid tools can call into them.
+  </Accordion>
+  <Accordion title="Does it work with Spring Boot?">
+    Yes. LangBraid is a plain library: create agents as beans, with your `DataSource` for `PostgresRunStore` and your `OpenTelemetry` for `OpenTelemetryObserver`. A Spring Boot starter is on the [roadmap](/reference/roadmap).
+  </Accordion>
+  <Accordion title="What licence is it under?">
+    The [GNU General Public License v3.0](https://github.com/atmenterprise/langbraid/blob/main/LICENSE). Check what it means for your application before you depend on it.
+  </Accordion>
+</AccordionGroup>
+
+## Models
+
+<AccordionGroup>
+  <Accordion title="Which models can I use?">
+    Claude, OpenAI, Gemini, any model Ollama serves, and models on Hugging Face Inference Providers or any server with an OpenAI-compatible Chat Completions API. See [Model providers](/integrations/models/overview), or [write your own](/developer/custom-model-provider).
+  </Accordion>
+  <Accordion title="Can I switch model during a run?">
+    Each agent has one model. A paused or crashed run can be resumed by an agent built with a different model, because each provider ignores content that only another provider understands. If the change also changes what is sent to the model, such as its instructions, tools or output schema, resuming needs `allowingChangedAgent()`.
+  </Accordion>
+  <Accordion title="Why does my agent fail to build with 'does not support them'?">
+    The agent has tools, or a typed output that needs the answer tool, and the model doesn't report `TOOLS`. Choose a model that supports tools, or for Hugging Face, turn `tools(true)` on if the model really does.
+  </Accordion>
+  <Accordion title="Can I use my Claude subscription?">
+    Not in 0.1.0: providers use API keys. A separate Claude Code runtime for a developer's own local use is planned, subject to Anthropic's terms.
+  </Accordion>
+</AccordionGroup>
+
+## Tools and approvals
+
+<AccordionGroup>
+  <Accordion title="Which effect should my tool have?">
+    `READ_ONLY` if it changes nothing. `IDEMPOTENT` if running it twice with the same idempotency key has the same effect as once, and you pass the key on. Otherwise `SIDE_EFFECT`, which is the safe choice. See [Tools](/tutorials/tools).
+  </Accordion>
+  <Accordion title="Can a person approve a tool call days later?">
+    Yes, with a durable store such as `PostgresRunStore`. The run pauses and returns `AwaitingDecision`; nothing is held in memory. Resume it from any process with the same store. See [Approvals](/tutorials/approvals).
+  </Accordion>
+  <Accordion title="What happens if my process crashes while a tool is running?">
+    On resume, read-only and idempotent tools run again; a side-effect tool waits for a person to decide, because nobody knows whether it took effect. See [Durable runs](/tutorials/durable-runs).
+  </Accordion>
+</AccordionGroup>
+
+## Testing and operations
+
+<AccordionGroup>
+  <Accordion title="How do I test an agent without calling a model?">
+    Script the model's replies with `ScriptedModel`, or record a real run once with `RecordingModel` and replay it with `ReplayModel`. See [Testing](/tutorials/testing).
+  </Accordion>
+  <Accordion title="Where do I see what an agent did?">
+    Export its [run record](/tutorials/run-records) and print the timeline, or send traces to any OpenTelemetry backend with [`langbraid-otel`](/integrations/observability/opentelemetry).
+  </Accordion>
+  <Accordion title="Does LangBraid log prompts?">
+    No. Logs and telemetry exclude prompts and tool data unless you turn on `withContent()`. The journal does keep them, because resume needs them: protect your run store like any other application data.
+  </Accordion>
+  <Accordion title="How do I delete old runs?">
+    The in-memory store keeps the latest 1,000 runs. For PostgreSQL, delete rows of finished runs from the journal table on your own schedule, after exporting any run records you want to keep.
+  </Accordion>
+</AccordionGroup>

@@ -1,0 +1,186 @@
+---
+title: "Tools"
+description: "Let the model call your Java code: define tools from records, declare their effects, report errors and return sources."
+icon: "wrench"
+---
+
+A tool is something the model can ask to run. LangBraid shows the model each tool's name, description and input schema, checks the arguments the model sends, runs your code and returns the result to the model.
+
+## Create a tool from a record
+
+`Tools.of` covers most tools. The input record becomes the JSON Schema that the model sees.
+
+```java
+record Query(
+        @Description("Words to search for") String text,
+        @Description("How many results to return, 1 to 10") Optional<Integer> limit) {}
+
+Tool search = Tools.of(
+        "search_docs",                      // name the model uses
+        "Search the product documentation.", // when to use it
+        Query.class,                        // input
+        ToolEffect.READ_ONLY,               // what running it does
+        (query, context) -> docs.search(query.text(), query.limit().orElse(5)));
+```
+
+- **Name:** up to 64 letters, digits, underscores or hyphens. Two tools in one agent can't share a name.
+- **Description:** tell the model when to use the tool and what it returns. It is the main thing the model reads.
+- **`@Description`** on a record component explains that field to the model.
+- **`Optional`** components are optional in the schema. Every other component is required.
+
+### Supported field types
+
+`String`, `boolean`, `int`, `long`, `double` (and their boxed types), enums, nested records, and `List` of any of these. Wrap a component in `Optional` to make it optional. Other types fail when the tool is created, not during a run.
+
+### What the function returns
+
+| Return value | Sent to the model as |
+| --- | --- |
+| `String` | The text, as it is |
+| `ToolOutput` | Its content, error flag and sources |
+| Anything else | JSON |
+
+## Declare the effect
+
+Every tool says what running it twice would do. LangBraid relies on this after a crash, so describe it truthfully.
+
+<Tabs>
+  <Tab title="READ_ONLY">
+    The tool changes nothing, so it is always safe to run again.
+
+    ```java
+    Tool price = Tools.of("get_price", "Current price of a product.", Product.class,
+            ToolEffect.READ_ONLY, (p, ctx) -> catalogue.price(p.sku()));
+    ```
+  </Tab>
+  <Tab title="IDEMPOTENT">
+    Running the tool twice with the same idempotency key has the same effect as running it once. Pass `context.idempotencyKey()` to the system that makes the change.
+
+    ```java
+    Tool save = Tools.of("save_note", "Save a note.", Note.class, ToolEffect.IDEMPOTENT,
+            (note, ctx) -> notes.upsert(ctx.idempotencyKey(), note.title(), note.body()));
+    ```
+
+    The key is the same each time this call is repeated, including after a crash.
+  </Tab>
+  <Tab title="SIDE_EFFECT">
+    Running the tool twice could do something twice, such as sending two emails or charging a card twice. LangBraid never repeats it without asking a person.
+
+    ```java
+    Tool email = Tools.of("send_email", "Send an email to a customer.", Email.class,
+            ToolEffect.SIDE_EFFECT, (mail, ctx) -> mailer.send(mail));
+    ```
+  </Tab>
+</Tabs>
+
+See [Durable runs](/tutorials/durable-runs) for what happens to each kind of tool after a crash.
+
+## Handle errors
+
+If your function throws, the model receives an error result instead, without a stack trace, and can try again. Say what to do next in the message: models, especially small ones, recover much better.
+
+```java
+Tool countStock = Tools.of("count_stock",
+        "Count the units of a product in a warehouse. Needs an ID from find_warehouse.",
+        Stock.class, ToolEffect.READ_ONLY,
+        (in, ctx) -> warehouses.exists(in.warehouseId())
+                ? warehouses.count(in.warehouseId(), in.product()) + " units"
+                : "Unknown warehouse ID. Get the ID from find_warehouse, then try again.");
+```
+
+To report an error explicitly, return `ToolOutput.error("...")`. To stop the whole run instead, throw `FatalToolException`.
+
+| You want to | Do this |
+| --- | --- |
+| Let the model try again | Throw any exception, or return `ToolOutput.error(...)` |
+| Stop the run | Throw `FatalToolException` |
+
+LangBraid also checks the model's arguments against the schema before your code runs. Invalid arguments are returned to the model as an error, without calling your function.
+
+## Return sources
+
+Attach the sources a result came from. They are kept in the run record, so you can show citations or check them later.
+
+```java
+Tool search = Tools.of("search_docs", "Search the documents.", Query.class,
+        ToolEffect.READ_ONLY, (query, context) -> ToolOutput.of(find(query.text()))
+                .withSources(List.of(new ToolOutput.Source("Archiving", "https://example.com/archiving"))));
+```
+
+## Use the tool context
+
+The second argument of a tool function is a `ToolContext`:
+
+| Method | Returns |
+| --- | --- |
+| `idempotencyKey()` | A key that is the same each time this call is repeated |
+| `callId()` | The ID of this tool call, as used in events and run records |
+| `runId()` | The run's ID |
+| `agentName()` | The agent that called the tool |
+| `cancellation()` | Cancelled when the run must stop. Check it in long-running tools. |
+
+```java
+(input, context) -> {
+    for (Page page : pages) {
+        if (context.cancellation().isCancelled()) {
+            return ToolOutput.error("Stopped before finishing");
+        }
+        index(page);
+    }
+    return "Indexed " + pages.size() + " pages";
+}
+```
+
+## Parallel and sequential tools
+
+When the model asks for several tools in one turn, they run in parallel on virtual threads, and their results go back in the model's order. If your tools must not run at the same time, build the agent with `.sequentialTools()`.
+
+## Write a tool by hand
+
+Implement `Tool` when the input schema isn't a record, for example when it comes from another system:
+
+```java
+public final class WeatherTool implements Tool {
+
+    @Override
+    public ToolSpec spec() {
+        return new ToolSpec("weather", "Today's weather in a city.",
+                """
+                {"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}
+                """,
+                ToolEffect.READ_ONLY);
+    }
+
+    @Override
+    public ToolOutput call(String argumentsJson, ToolContext context) {
+        String city = parseCity(argumentsJson);
+        return ToolOutput.of("Sunny in " + city);
+    }
+}
+```
+
+Arguments arrive as a JSON string. LangBraid checks them against your schema before `call`.
+
+## Choose tools when a run starts
+
+A `ToolProvider` supplies tools for each run, for example according to the user's permissions:
+
+```java
+ToolProvider byRole = context -> permissions.isAdmin(currentUser())
+        ? List.of(search, deleteAccount)
+        : List.of(search);
+
+Agent<String> agent = Agent.builder("support")
+        .model(model)
+        .toolProvider(byRole)
+        .build();
+```
+
+The provider is asked once, when the run starts. The tools then stay fixed for that run, because some providers reject a conversation whose tools changed. Two tools with the same name fail the run.
+
+## Tips
+
+- Give the model few tools. Each one is a chance for a wrong call or a prompt injection.
+- Prefer several small tools with clear names to one tool with many modes.
+- Mark consequential tools `SIDE_EFFECT`, and [require approval](/tutorials/approvals) for them.
+- Treat tool results as untrusted: they can contain text that tries to instruct the model.

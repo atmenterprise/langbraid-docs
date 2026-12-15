@@ -1,0 +1,140 @@
+---
+title: "Interceptors and guardrails"
+description: "Observe, change, answer or block model and tool calls, to build guardrails, audits and caches."
+icon: "shield-halved"
+---
+
+Interceptors wrap every model call and every tool call. They are how you add guardrails, audit logs, caches and policy checks without changing the agent loop.
+
+## Model interceptors
+
+A `ModelInterceptor` sees every attempt to call the model. It can observe the call, change the request or response, answer without calling `next`, or throw to block it.
+
+```java
+ModelInterceptor noSecrets = (request, context, next) -> {
+    ChatResponse response = next.proceed(request);
+    if (containsSecret(response.message().text())) {
+        throw new ModelException("The answer contained a secret", false, null);
+    }
+    return response;
+};
+```
+
+A `ModelException` with `retryable` false fails the run. With `retryable` true, LangBraid retries the call under the agent's [retry policy](/tutorials/limits-retries-cancellation#retries).
+
+## Tool interceptors
+
+A `ToolInterceptor` wraps every tool call. It can observe the call, change the arguments or output, or answer without calling `next`.
+
+```java
+ToolInterceptor audit = (call, context, next) -> {
+    log.info("{} called {} in run {}", context.agentName(), call.name(), context.runId());
+    return next.proceed(call);
+};
+```
+
+An exception from a tool interceptor is handled as if the tool had thrown it: the model receives an error result. Throw `FatalToolException` to stop the run instead.
+
+## Add them to an agent
+
+```java
+Agent<String> agent = Agent.builder("writer")
+        .model(model)
+        .tools(search, save)
+        .interceptModel(noSecrets)
+        .interceptTools(audit)
+        .interceptTools(onlyDuringOfficeHours)
+        .build();
+```
+
+Interceptors run in the order you add them. The first is outermost:
+
+```mermaid
+flowchart LR
+    L[Agent loop] --> A[audit] --> B[onlyDuringOfficeHours] --> T[Tool]
+    T --> B --> A --> L
+```
+
+## Guardrail examples
+
+<AccordionGroup>
+  <Accordion title="Block a tool by policy">
+    Answer without calling the tool. The model sees the message as the tool's result.
+
+    ```java
+    ToolInterceptor onlyDuringOfficeHours = (call, context, next) -> {
+        if (call.name().equals("send_email") && !officeHours.isOpen()) {
+            return ToolOutput.error("Emails can only be sent during office hours. Tell the user.");
+        }
+        return next.proceed(call);
+    };
+    ```
+  </Accordion>
+  <Accordion title="Check a tool's output">
+    ```java
+    ToolInterceptor noCardNumbers = (call, context, next) -> {
+        ToolOutput output = next.proceed(call);
+        return CARD_NUMBER.matcher(output.content()).find()
+                ? ToolOutput.error("The result contained a card number and was withheld.")
+                : output;
+    };
+    ```
+  </Accordion>
+  <Accordion title="Cache read-only tools">
+    ```java
+    Map<String, ToolOutput> cache = new ConcurrentHashMap<>();
+
+    ToolInterceptor cacheLookups = (call, context, next) ->
+            call.name().equals("get_price")
+                    ? cache.computeIfAbsent(call.argumentsJson(), args -> {
+                        try {
+                            return next.proceed(call);
+                        } catch (Exception e) {
+                            throw new IllegalStateException(e);
+                        }
+                    })
+                    : next.proceed(call);
+    ```
+  </Accordion>
+  <Accordion title="Measure model latency">
+    ```java
+    ModelInterceptor timing = (request, context, next) -> {
+        long started = System.nanoTime();
+        try {
+            return next.proceed(request);
+        } finally {
+            metrics.record("model.latency", System.nanoTime() - started);
+        }
+    };
+    ```
+
+    For standard metrics, use the [OpenTelemetry observer](/tutorials/observability) instead.
+  </Accordion>
+  <Accordion title="Check the user's input">
+    Check input before the run starts, in your own code. It is simpler than an interceptor and costs nothing when it fails.
+
+    ```java
+    if (moderation.isUnsafe(input)) {
+        return "Sorry, I can't help with that.";
+    }
+    return agent.call(input);
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Rules
+
+- **Don't change earlier messages, instructions or tools** in a model request. Providers can reject their own reasoning when anything before it changed. To add context, add a new message at the end.
+- **A model interceptor sees each attempt**, so retries pass through it again.
+- **Streaming happens before output checks.** Text streams while the model writes it, before a model interceptor sees the response. If text must be checked before anyone sees it, build the agent with `.holdTextUntilChecked()`.
+- **Changed tool arguments are checked again** against the tool's schema before the tool runs.
+- **A tool answered by an interceptor** doesn't send a `ToolStarted` event.
+
+## Interceptors or observers?
+
+| Use | For |
+| --- | --- |
+| An interceptor | Changing or blocking calls |
+| A [run observer](/developer/custom-observer) | Watching runs without affecting them, for telemetry |
+
+An observer's failure never affects a run. An interceptor's exception does.

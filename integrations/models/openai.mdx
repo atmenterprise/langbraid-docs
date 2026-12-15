@@ -1,0 +1,110 @@
+---
+title: "OpenAI"
+description: "Use OpenAI models through the official OpenAI Java SDK and the Responses API, with reasoning summaries and nothing stored at OpenAI."
+icon: "circle-nodes"
+---
+
+`langbraid-openai` calls OpenAI through the official [OpenAI Java SDK](https://github.com/openai/openai-java) and the Responses API.
+
+## Install
+
+<CodeGroup>
+```xml Maven
+<dependency>
+    <groupId>uk.appsthatmatter.langbraid</groupId>
+    <artifactId>langbraid-openai</artifactId>
+</dependency>
+```
+
+```kotlin Gradle
+implementation("uk.appsthatmatter.langbraid:langbraid-openai")
+```
+</CodeGroup>
+
+## Credentials
+
+Set `OPENAI_API_KEY`. The SDK also reads the other `OPENAI_*` variables, such as `OPENAI_ORG_ID`, `OPENAI_PROJECT_ID` and `OPENAI_BASE_URL`.
+
+## Create a model
+
+```java
+ChatModel model = OpenAiModel.builder("gpt-5.2")
+        .effort(OpenAiModel.Effort.HIGH)
+        .build();
+```
+
+## Settings
+
+| Setting | Default | Notes |
+| --- | --- | --- |
+| `reasoning` | On | Streams and records reasoning summaries, and carries encrypted reasoning between calls. Turn it off for models that don't reason, which reject reasoning settings. |
+| `effort` | The model's own | `NONE`, `MINIMAL`, `LOW`, `MEDIUM`, `HIGH` or `XHIGH`. Needs `reasoning` on. |
+| `temperature` | The model's own | Most reasoning models accept only their default |
+| `client` | From `OPENAI_*` variables | An `OpenAIClient`, for another base URL, organisation or project. Its retries are turned off. |
+
+## How LangBraid uses the Responses API
+
+- **Nothing is stored at OpenAI** (`store: false`). Every call sends the whole conversation.
+- **Reasoning is carried forward encrypted.** The model's reasoning comes back as encrypted content that only OpenAI can read. LangBraid stores it with the message and sends it back on later calls, so the model keeps its train of thought between tool calls.
+- **Schemas are sent with `strict: false`**, because OpenAI's strict mode requires every field, and LangBraid's optional fields aren't required. LangBraid checks arguments and answers against the schema itself.
+
+## Examples
+
+### Stream reasoning summaries
+
+This is `OpenAiReasoningExample`:
+
+```java
+OpenAiModel model = OpenAiModel.builder("gpt-5.2")
+        .effort(OpenAiModel.Effort.HIGH)
+        .build();
+Agent<String> agent = Agent.builder("puzzler").model(model).build();
+
+agent.run("A bat and a ball cost 1.10 in total. The bat costs 1.00 more than the ball."
+        + " How much does the ball cost? Answer in one sentence.", event -> {
+            switch (event) {
+                case RunEvent.ReasoningDelta reasoning -> System.out.print(reasoning.text());
+                case RunEvent.TextDelta text -> System.out.print(text.text());
+                default -> { }
+            }
+        });
+```
+
+### A model without reasoning
+
+```java
+ChatModel model = OpenAiModel.builder("gpt-4.1")
+        .reasoning(false)
+        .temperature(0.2)
+        .build();
+```
+
+Setting an `effort` with reasoning off fails when the model is built.
+
+### Tools and typed answers
+
+```java
+Agent<Triage> agent = Agent.builder("triage")
+        .model(OpenAiModel.builder("gpt-5.2").effort(OpenAiModel.Effort.LOW).build())
+        .tools(findOrder)
+        .output(Triage.class)
+        .build();
+```
+
+### An OpenAI-compatible endpoint or gateway
+
+```java
+OpenAIClient client = OpenAIOkHttpClient.builder()
+        .apiKey(secrets.get("openai"))
+        .baseUrl("https://my-gateway.example.com/v1")
+        .build();
+
+ChatModel model = OpenAiModel.builder("gpt-5.2").client(client).build();
+```
+
+The endpoint must support the Responses API.
+
+## Notes
+
+- A refusal is reported as `StopReason.REFUSED`, and an answer cut off by the output limit as `MAX_TOKENS`.
+- Run `OpenAiReasoningExample` and `StreamingExample` with `openai` to try it. See [Runnable examples](/examples/runnable-examples).

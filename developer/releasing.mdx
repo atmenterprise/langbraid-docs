@@ -1,0 +1,63 @@
+---
+title: "Releasing"
+description: "How maintainers publish LangBraid to Maven Central."
+icon: "box-open"
+---
+
+<Note>
+  This page is for maintainers. LangBraid 0.1.0 hasn't been released yet.
+</Note>
+
+LangBraid is published to Maven Central under the group ID `uk.appsthatmatter.langbraid`, through the Central Portal.
+
+## One-time setup
+
+<Steps>
+  <Step title="Verify the namespace">
+    In the [Central Portal](https://central.sonatype.com), verify the `uk.appsthatmatter` namespace by adding the DNS record it asks for.
+  </Step>
+  <Step title="Create a signing key">
+    Create a GPG key for signing releases, and publish its public key to a key server.
+  </Step>
+  <Step title="Add repository secrets">
+    In the GitHub repository, create an environment named `release` with these secrets:
+
+    | Secret | Value |
+    | --- | --- |
+    | `CENTRAL_USERNAME`, `CENTRAL_PASSWORD` | A Central Portal user token |
+    | `GPG_PRIVATE_KEY` | The armoured private signing key |
+    | `GPG_PASSPHRASE` | Its passphrase |
+  </Step>
+</Steps>
+
+## Each release
+
+<Steps>
+  <Step title="Check the release criteria">
+    Check the release criteria in the release plan, and record the provider cassettes live if they are out of date.
+  </Step>
+  <Step title="Set the version">
+    Set it everywhere, including the BOM, which has no parent:
+
+    ```bash
+    mvn versions:set -DnewVersion=0.1.0 -DprocessAllModules=true -DgenerateBackupPoms=false
+    ```
+
+    Also set `project.build.outputTimestamp` in the parent POM to the release time, so anyone can rebuild the tag and get the same bytes, and update the version in the README and the docs.
+  </Step>
+  <Step title="Tag and push">
+    Commit, tag `v0.1.0` and push the tag. The `Release` workflow checks that the tag matches the version, then builds, tests, signs and uploads every module except the examples.
+  </Step>
+  <Step title="Publish">
+    In the Central Portal, check the deployment and press **Publish**. Uploads aren't published automatically, so a mistake can still be dropped.
+  </Step>
+  <Step title="Start the next version">
+    Set the next snapshot version, such as `0.1.1-SNAPSHOT`, with the same `versions:set` command, and commit.
+  </Step>
+</Steps>
+
+## What is published
+
+The parent POM `langbraid`, `langbraid-bom`, `langbraid-core`, `langbraid-test`, `langbraid-anthropic`, `langbraid-openai`, `langbraid-gemini`, `langbraid-ollama`, `langbraid-huggingface`, `langbraid-postgres` and `langbraid-otel`, each with sources, Javadoc and signatures. Javadoc leaves out `internal` packages.
+
+Each jar names its Java module in its manifest (`Automatic-Module-Name`), which is its root package.

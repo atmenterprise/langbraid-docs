@@ -1,0 +1,155 @@
+---
+title: "Human approval"
+description: "Pause a run before a risky tool runs, let a person approve, reject or change the call, and resume."
+icon: "user-check"
+---
+
+Some tool calls should wait for a person: sending an email, refunding a payment, deleting data. LangBraid pauses the run before such a call, saves it, and continues when someone decides. The decision can come minutes or days later, from another process.
+
+## Require approval
+
+```java
+Agent<String> writer = Agent.builder("writer")
+        .model(model)
+        .instructions("Write the note yourself, then save it with save_note.")
+        .tools(saveNote)
+        .requireApproval("save_note")
+        .store(new PostgresRunStore(dataSource))
+        .build();
+```
+
+`requireApproval` takes tool names. The build fails if no tool has that name.
+
+<Info>
+  Use a store that outlives the process, such as [PostgreSQL](/integrations/stores/postgres), so a paused run can be resumed after a restart or on another server. The default in-memory store loses runs when the process ends.
+</Info>
+
+## Handle a paused run
+
+When the model asks for an approval-required tool, the run finishes the other tools from the same turn, saves its state and returns `AwaitingDecision`:
+
+```java
+RunResult<String> result = writer.run("Write a note about archiving and save it");
+
+if (result instanceof RunResult.AwaitingDecision<String> waiting) {
+    RunId runId = waiting.run();               // keep this to resume later
+    for (PendingDecision pending : waiting.pending()) {
+        show(pending.toolName(), pending.argumentsJson(), pending.reason());
+    }
+}
+```
+
+Each `PendingDecision` describes one tool call:
+
+| Field | Meaning |
+| --- | --- |
+| `callId()` | The tool call's ID |
+| `toolName()` | The tool the model wants to call |
+| `argumentsJson()` | The exact arguments the tool would receive |
+| `reason()` | `APPROVAL_REQUIRED`, or `OUTCOME_UNKNOWN` after a [crash](/tutorials/durable-runs) |
+
+## Decide
+
+A person turns each pending call into a `Decision`:
+
+<Tabs>
+  <Tab title="Approve">
+    ```java
+    Decision decision = pending.approve("ann@example.com");
+    ```
+
+    The tool runs with the arguments shown.
+  </Tab>
+  <Tab title="Reject">
+    ```java
+    Decision decision = pending.reject("ann@example.com", "Use the customer's work address");
+    ```
+
+    The tool doesn't run. The model receives the reason as an error result and can try something else.
+  </Tab>
+  <Tab title="Replace the arguments">
+    ```java
+    Decision decision = pending.replaceArguments("ann@example.com",
+            """
+            {"title":"Archiving","body":"Check archived files once a year."}
+            """);
+    ```
+
+    The tool runs with the new arguments. LangBraid checks them against the tool's schema first.
+  </Tab>
+</Tabs>
+
+Every decision records who made it. LangBraid doesn't check who that is: authenticate the person in your application before you pass their decision on.
+
+## Resume
+
+```java
+RunResult<String> next = writer.resume(runId, List.of(decision));
+```
+
+- `resume` can run in another process or on another server, as long as it uses the same store.
+- Earlier model calls and finished tools aren't repeated.
+- You can decide about some pending calls now and others later. The run pauses again while any are left.
+- `writer.resume(runId)`, with no decisions, returns what the run is still waiting for without writing anything.
+
+## The whole flow
+
+```mermaid
+sequenceDiagram
+    participant User
+    participant App
+    participant Agent
+    participant Store as RunStore
+    User->>App: "Write a note and save it"
+    App->>Agent: run(...)
+    Agent->>Store: save model response, tool calls
+    Agent-->>App: AwaitingDecision(run, pending)
+    App-->>User: "Approve save_note with these arguments?"
+    Note over App,Store: Minutes or days later, maybe in another process
+    User->>App: Approve
+    App->>Agent: resume(run, [approve])
+    Agent->>Store: save decision, tool result, answer
+    Agent-->>App: Completed(output)
+```
+
+## A command-line approval loop
+
+This loop asks at the console until the run finishes. It is from `ApprovalExample` in the [examples](/examples/runnable-examples#approval-that-survives-a-restart).
+
+```java
+RunResult<String> result = writer.run("Write a short note on archiving, and save it.");
+while (result instanceof RunResult.AwaitingDecision<String> waiting) {
+    List<Decision> decisions = new ArrayList<>();
+    for (PendingDecision pending : waiting.pending()) {
+        System.out.printf("%s wants to run %s with %s%n",
+                pending.reason(), pending.toolName(), pending.argumentsJson());
+        System.out.print("Approve? Type y, or a reason to reject: ");
+        String answer = console.readLine().strip();
+        decisions.add(answer.equalsIgnoreCase("y")
+                ? pending.approve(user)
+                : pending.reject(user, answer));
+    }
+    result = writer.resume(waiting.run(), decisions);
+}
+```
+
+## Expiring requests
+
+LangBraid never expires a pending decision on its own. If a request should only be valid for a while, have your application reject it when it expires:
+
+```java
+writer.resume(runId, List.of(pending.reject("system", "Nobody approved within 24 hours")));
+```
+
+## Approval in streams
+
+While streaming, a `DecisionRequested` event arrives as soon as a call needs a decision, before the run pauses. Use it to show the request early. The run still returns `AwaitingDecision` at the end.
+
+## When the agent changes
+
+The journal stores a fingerprint of the agent's instructions, tools and output schema. If you deploy a changed agent while runs are paused, `resume` throws `ChangedAgentException`. To continue with the new definition, pass `RunOptions.defaults().allowingChangedAgent()`.
+
+## Limitations
+
+- In v0.1.0, an agent [used as a tool](/tutorials/multi-agent) can't require approval itself. Nested runs that pause are planned for v0.2.0.
+- Two processes resuming the same run can't both continue: the second gets a `ConflictException`. See [Durable runs](/tutorials/durable-runs#one-writer-wins).

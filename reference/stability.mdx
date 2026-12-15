@@ -1,0 +1,51 @@
+---
+title: "Stability and versioning"
+description: "What is public API, what can change, and how LangBraid versions its Java API and its JSON formats."
+icon: "shield-halved"
+---
+
+<Note>
+  LangBraid hasn't had its first release. Until 0.1.0 is published, anything can change.
+</Note>
+
+## What is public
+
+| Public | Not public |
+| --- | --- |
+| Classes in packages without `internal` in their name | Anything in an `internal` package |
+| The run record, run event and run graph JSON formats in `spec/` | The journal's `type` and `dataJson` contents |
+| The behaviour documented on this site and in the Javadoc | Log messages and exception message text |
+| The default prompt texts' *purpose* | The exact wording of the default prompts |
+
+## Versions
+
+LangBraid uses `MAJOR.MINOR.PATCH` version numbers. While the major version is 0:
+
+- **Patch releases** fix bugs without changing the public API.
+- **Minor releases** can change the public API. Changes are listed in the [release notes](/reference/release-notes), with a way to migrate.
+
+After the first release, CI is planned to compare the public API with the last release, so no change is accidental.
+
+All modules share one version. Use the BOM to keep them in step.
+
+## JSON formats
+
+Each format carries its version, such as `"version": "0.1-draft"`.
+
+- New fields, operation types, part types and event types can be added in any version. Readers must ignore what they don't know.
+- Removing or changing the meaning of a field needs a new format version.
+- The `-draft` suffix is to be dropped when 0.1.0 is released.
+
+## Journals
+
+Each journal entry records the version of its encoding. Today there is one version, 1, and LangBraid refuses entries of any other version rather than misreading them.
+
+The intent is that a run paused under one release can be resumed by a later one: a release that changes the encoding will keep a reader for the old one, or say clearly in its release notes that paused runs must finish first. Downgrading isn't supported.
+
+## Provider modules
+
+Provider modules follow their provider's API. When a provider retires a model or changes its API, the module changes too, sometimes in a minor release. Provider SDK versions are pinned in LangBraid's parent POM, and arrive with each provider module as ordinary dependencies.
+
+## Java versions
+
+LangBraid needs Java 21 or later. CI builds on Java 21 and 25.

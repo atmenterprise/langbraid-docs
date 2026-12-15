@@ -1,0 +1,52 @@
+---
+title: "Contributing"
+description: "How to propose changes to LangBraid: what to work on, code conventions, tests and pull requests."
+icon: "code-pull-request"
+---
+
+Contributions are welcome. This page explains how to make one that is easy to accept.
+
+## Before you start
+
+- **Bugs:** open an [issue](https://github.com/atmenterprise/langbraid/issues) with the smallest code that reproduces it, and the run's [timeline](/tutorials/run-records) if it involves an agent.
+- **Features:** open an issue first. New features need a real use case, and must not delay the current milestone. Check the [roadmap](/reference/roadmap): it may already be planned.
+- **Providers:** a new provider can live in its own repository, using the [contract tests](/developer/contract-tests). Propose it for the main repository only if you can maintain it.
+
+## Code conventions
+
+- **Java 21.** Use records, sealed types, pattern matching and virtual threads where they make code clearer.
+- **No warnings.** The build fails on any compiler warning.
+- **Small public API.** Keep implementation in `internal` packages. No provider SDK or JSON library types in public signatures.
+- **No hidden prompts.** Text sent to a model comes from the developer or from [`Prompts`](/tutorials/prompts).
+- **Javadoc on every public type**, saying what it is for. Write for the user of the API, not about its implementation.
+- **Plain error messages** that say what went wrong and what to do.
+
+## Tests
+
+Every change needs tests that would fail without it.
+
+| Change | Test with |
+| --- | --- |
+| Agent behaviour | `ScriptedModel`, in `langbraid-test`. Assert on `model.requests()` when the request changes. |
+| A provider | Its contract test, plus a unit test of the specific behaviour. Update cassettes with `fill` or `record`. |
+| A store | `RunStoreContract` |
+| The run record format | Update the schema and examples in `spec/`, and run `SpecExamplesTest` |
+
+Tests must not depend on timing. If a test needs a specific interleaving of threads, force it, for example with latches, rather than hoping for it.
+
+## Pull requests
+
+1. Branch from `main`.
+2. Keep each pull request to one change.
+3. Run `mvn verify` locally.
+4. Describe what changed and why, and how you tested it.
+
+CI builds on Java 21 and 25, and checks that the release artifacts build.
+
+## Documentation
+
+Documentation lives in its own repository and is published with Mintlify. Update it in the same change when you change behaviour that users see.
+
+## Licence
+
+LangBraid is licensed under the [GNU General Public License v3.0](https://github.com/atmenterprise/langbraid/blob/main/LICENSE). By contributing, you agree that your contribution is licensed under it.

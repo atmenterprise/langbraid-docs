@@ -1,0 +1,143 @@
+---
+title: "Custom model providers"
+description: "Add a model provider by implementing ChatModel, follow the rules every provider keeps, and prove it with the contract tests."
+icon: "plug-circle-plus"
+---
+
+Any model API can be used with LangBraid by implementing `ChatModel`. The built-in providers are written exactly this way, so read one of them alongside this page: `langbraid-ollama` and `langbraid-huggingface` use only the JDK's HTTP client and are the simplest.
+
+## The interface
+
+```java
+public interface ChatModel {
+    ModelInfo info();
+    ChatResponse chat(ChatRequest request, Consumer<ChatDelta> onDelta) throws ModelException;
+}
+```
+
+- `info()` names the provider and model, and says which optional capabilities it supports: `TOOLS` and `STRUCTURED_OUTPUT`.
+- `chat` sends one request, streams output to `onDelta` as it arrives, and returns the complete response.
+
+## A skeleton
+
+```java expandable
+public final class AcmeModel implements ChatModel {
+
+    public static final String PROVIDER = "acme";
+
+    private final HttpClient http;
+    private final URI baseUrl;
+    private final String model;
+
+    private AcmeModel(Builder builder) { /* ... */ }
+
+    public static Builder builder(String model) {
+        return new Builder(model);
+    }
+
+    @Override
+    public ModelInfo info() {
+        return new ModelInfo(PROVIDER, model,
+                Set.of(ModelInfo.Capability.TOOLS, ModelInfo.Capability.STRUCTURED_OUTPUT));
+    }
+
+    @Override
+    public ChatResponse chat(ChatRequest request, Consumer<ChatDelta> onDelta)
+            throws ModelException {
+        HttpRequest httpRequest = HttpRequest.newBuilder(baseUrl.resolve("chat"))
+                .POST(HttpRequest.BodyPublishers.ofString(RequestBody.of(model, request)))
+                .build();
+        try {
+            HttpResponse<Stream<String>> response =
+                    http.send(httpRequest, HttpResponse.BodyHandlers.ofLines());
+            if (response.statusCode() >= 400) {
+                throw new ModelException("Acme returned " + response.statusCode(),
+                        isTemporary(response.statusCode()), null);
+            }
+            ResponseReader reader = new ResponseReader(onDelta);
+            try (Stream<String> lines = response.body()) {
+                lines.forEach(reader::accept);   // calls onDelta for each piece of text
+            }
+            return reader.response();            // ModelException if the stream ended early
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();  // keep the flag set
+            throw new ModelException("Interrupted", false, e);
+        } catch (IOException e) {
+            throw new ModelException("Could not reach Acme", true, e);
+        }
+    }
+
+    private static boolean isTemporary(int status) {
+        return status == 408 || status == 429 || status >= 500;
+    }
+}
+```
+
+Put request and response translation in an `internal` package, and keep the public class to the model and its builder.
+
+## Rules every provider follows
+
+The [contract tests](/developer/contract-tests) check each of these.
+
+<Steps>
+  <Step title="Block, and make one attempt">
+    Turn off your SDK's own retries. Throw `ModelException` with `retryable` true only when the same request may succeed later: rate limits, server errors, timeouts and streams that end early. Bad requests and rejected credentials are not retryable.
+  </Step>
+  <Step title="Stream on the calling thread">
+    Pass each piece of text or reasoning to `onDelta` as it arrives, as `ChatDelta.Text` or `ChatDelta.Reasoning`. The final message's text must equal the streamed text.
+  </Step>
+  <Step title="Stop when interrupted">
+    When the thread is interrupted, throw promptly and keep the interrupt flag set. If your HTTP client ignores interrupts, read the stream on another thread and close it when interrupted, as `langbraid-openai` and `langbraid-gemini` do.
+  </Step>
+  <Step title="Report stop reasons truthfully">
+    Return `TOOL_CALLS` only when every tool call is complete, `MAX_TOKENS` when output was cut off, and `REFUSED` when the model declined, whatever the provider calls them.
+  </Step>
+  <Step title="Give every tool call an ID">
+    If the provider doesn't, make one that is the same every time the run is replayed, for example from the message count and the call's position.
+  </Step>
+  <Step title="Keep your own content">
+    Put anything the provider needs back, such as signatures, in `ProviderData` with your provider name. Send it back unchanged, and ignore `ProviderData` from other providers. See [Messages and provider data](/developer/messages-and-provider-data).
+  </Step>
+  <Step title="Report capabilities honestly">
+    Only claim `TOOLS` and `STRUCTURED_OUTPUT` if the model can do them. Never send a request the model can't handle.
+  </Step>
+</Steps>
+
+## Translating a request
+
+| `ChatRequest` field | Send it as |
+| --- | --- |
+| `instructions` | The provider's system prompt |
+| `messages` | The conversation. `USER` text, `ASSISTANT` text and tool calls, and `TOOL` results, each matched to its call ID. |
+| `tools` | Tool definitions: name, description and `inputSchemaJson` |
+| `outputSchemaJson` | Native structured output, when not null |
+| `maxOutputTokens` | The provider's output limit |
+
+Report token usage in `ChatResponse.usage()`, and the model that actually answered in `ChatResponse.model()`.
+
+## Prove it with the contract tests
+
+```java
+class AcmeModelContractTest extends ChatModelContract {
+
+    @Override
+    protected ChatModel model(URI baseUrl) {
+        return AcmeModel.builder("acme-large").baseUrl(baseUrl).build();
+    }
+
+    @Override
+    protected URI upstream() {
+        return URI.create("https://api.acme.example");
+    }
+}
+```
+
+The tests replay recorded HTTP traffic, so they run offline in CI. See [Contract tests](/developer/contract-tests) for recording them.
+
+## Checklist
+
+- [ ] `ChatModelContract` passes, with cassettes recorded against the real service.
+- [ ] At least one test of a feature only this provider has.
+- [ ] No SDK types in public signatures.
+- [ ] SDK retries off, including for a client the user supplies.
+- [ ] Credentials read from the environment by default, and never logged or recorded.

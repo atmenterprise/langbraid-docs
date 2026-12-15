@@ -1,0 +1,121 @@
+---
+title: "Claude"
+description: "Use Anthropic's Claude models through the official Anthropic Java SDK, with streamed reasoning, effort and prompt caching."
+icon: "asterisk"
+---
+
+`langbraid-anthropic` calls Claude through the official [Anthropic Java SDK](https://github.com/anthropics/anthropic-sdk-java).
+
+## Install
+
+<CodeGroup>
+```xml Maven
+<dependency>
+    <groupId>uk.appsthatmatter.langbraid</groupId>
+    <artifactId>langbraid-anthropic</artifactId>
+</dependency>
+```
+
+```kotlin Gradle
+implementation("uk.appsthatmatter.langbraid:langbraid-anthropic")
+```
+</CodeGroup>
+
+## Credentials
+
+The model reads its credentials from the environment. Either:
+
+- set `ANTHROPIC_API_KEY` to an API key from the Claude Console, or
+- sign in with the `ant` command-line tool: `ant auth login`.
+
+## Create a model
+
+```java
+ChatModel model = ClaudeModel.builder("claude-opus-5-5")
+        .effort(ClaudeModel.Effort.HIGH)
+        .build();
+```
+
+## Settings
+
+| Setting | Default | Notes |
+| --- | --- | --- |
+| `effort` | `HIGH` | How much the model thinks: `LOW`, `MEDIUM`, `HIGH`, `XHIGH` or `MAX`. `HIGH` suits agents; some models default to less. |
+| `reasoning` | `SUMMARIZED` | Stream and record a summary of the model's reasoning, or `OMITTED` |
+| `promptCaching` | On | Each call reuses the cache from the previous one, because a run only adds to its conversation |
+| `refusalFallback` | On, where supported | A request the model declines on policy grounds may be answered by a fallback model chosen by Anthropic. The response names the model that answered. |
+| `client` | From the environment | An `AnthropicClient`, for another base URL or credentials. Its retries are turned off. |
+
+## Examples
+
+### Stream reasoning
+
+Claude can stream a summary of its reasoning before it answers. This is `ClaudeReasoningExample`:
+
+```java
+ClaudeModel model = ClaudeModel.builder("claude-opus-5-5")
+        .effort(ClaudeModel.Effort.HIGH)
+        .reasoning(ClaudeModel.Reasoning.SUMMARIZED)
+        .build();
+Agent<String> agent = Agent.builder("puzzler").model(model).build();
+
+agent.run("A bat and a ball cost 1.10 in total. The bat costs 1.00 more than the ball."
+        + " How much does the ball cost? Answer in one sentence.", event -> {
+            switch (event) {
+                case RunEvent.ReasoningDelta reasoning ->
+                        System.out.print("\u001B[2m" + reasoning.text() + "\u001B[0m");
+                case RunEvent.TextDelta text -> System.out.print(text.text());
+                case RunEvent.MessageCompleted done -> System.out.println();
+                default -> { }
+            }
+        });
+```
+
+Reasoning comes with a signature. LangBraid stores it with the message and sends it back on later calls, as Claude requires when it uses tools.
+
+### Tools
+
+```java
+Agent<String> agent = Agent.builder("stock-checker")
+        .model(ClaudeModel.builder("claude-opus-5-5").build())
+        .instructions("Use the tools to find the answer. Never guess.")
+        .tools(findWarehouse, countStock)
+        .build();
+```
+
+### Typed answers
+
+Claude supports structured output natively, so typed answers use the record's JSON Schema directly:
+
+```java
+Agent<Airport> agent = Agent.builder("airports")
+        .model(ClaudeModel.builder("claude-opus-5-5").build())
+        .output(Airport.class)
+        .build();
+```
+
+### Use your own client
+
+```java
+AnthropicClient client = AnthropicOkHttpClient.builder()
+        .apiKey(secrets.get("anthropic"))
+        .baseUrl("https://my-gateway.example.com")
+        .build();
+
+ChatModel model = ClaudeModel.builder("claude-opus-5-5").client(client).build();
+```
+
+### Lower cost for simple tasks
+
+```java
+ChatModel model = ClaudeModel.builder("claude-opus-5-5")
+        .effort(ClaudeModel.Effort.LOW)
+        .reasoning(ClaudeModel.Reasoning.OMITTED)
+        .build();
+```
+
+## Notes
+
+- Claude can reject its own earlier reasoning if anything before it in the conversation was edited. LangBraid never edits a conversation during a run, and [interceptors](/tutorials/interceptors) shouldn't either.
+- A refusal is reported as `StopReason.REFUSED`.
+- Run `ClaudeReasoningExample` and `StreamingExample` with `claude` to try it. See [Runnable examples](/examples/runnable-examples).

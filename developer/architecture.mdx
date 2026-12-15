@@ -1,0 +1,103 @@
+---
+title: "Architecture"
+description: "How LangBraid is put together: the agent loop, extension points, the journal, run records and the rules that hold them together."
+icon: "sitemap"
+---
+
+This section is for people who extend LangBraid, contribute to it, or want to know how it works before relying on it.
+
+<Frame caption="The application calls an agent. The agent loop calls models and tools through interceptors, writes every step to the journal, and reports events, telemetry and run records.">
+  <img src="/images/architecture.svg" alt="LangBraid architecture diagram" />
+</Frame>
+
+## Layers
+
+| Layer | Responsibility | Where |
+| --- | --- | --- |
+| Agent | Configuration: model, instructions, tools, output type, limits, approvals | `core.agent` |
+| Agent loop | Runs a task: calls the model, runs tools, checks answers, pauses and resumes | `core.internal.engine` |
+| Extension points | Small interfaces for models, tools, interceptors, stores and observers | `core.model`, `core.tool`, `core.interceptor`, `core.journal`, `core.observe` |
+| Journal | The append-only record that resume reads | `core.internal.journal`, through a `RunStore` |
+| Run record | The documented, versioned export of a run | `core.record` |
+| Provider modules | Translate LangBraid's messages to and from each provider's API | `langbraid-anthropic`, `-openai`, `-gemini`, `-ollama`, `-huggingface` |
+
+## Design rules
+
+These rules shape every part of LangBraid. Changes that break one need a very good reason.
+
+<AccordionGroup>
+  <Accordion title="No hidden prompts">
+    No text reaches the model unless the developer can see and replace it. Texts the framework needs come from [`Prompts`](/tutorials/prompts). Tests compare the complete request sent to the model.
+  </Accordion>
+  <Accordion title="One agent loop">
+    No chains, expression language or generated proxies. Everything an agent uses is passed to its builder: there is no classpath scanning and no global registry.
+  </Accordion>
+  <Accordion title="A conversation is append-only">
+    Instructions, tools and earlier messages never change during a run. Providers such as Claude can reject their own reasoning if anything before it changed, so repairs and reminders are added as new messages.
+  </Accordion>
+  <Accordion title="No provider or JSON types in the public API">
+    Public signatures contain no provider SDK or JSON library types. JSON crosses the API as strings. An architecture test enforces it.
+  </Accordion>
+  <Accordion title="A small core">
+    `langbraid-core` depends only on SLF4J and Jackson 2, and Jackson is an implementation detail. The build fails if the core gains another dependency.
+  </Accordion>
+  <Accordion title="Capabilities are never faked">
+    An agent that needs something its model can't do fails when it is built, with a clear error. It is never silently downgraded.
+  </Accordion>
+  <Accordion title="Retries belong to LangBraid">
+    Provider SDKs make one attempt per call. LangBraid retries, so every attempt is recorded and attempts don't multiply.
+  </Accordion>
+  <Accordion title="Never silently repeat a side effect">
+    A tool's start is saved before it runs. After a crash, a `SIDE_EFFECT` tool is never run again without a person's decision.
+  </Accordion>
+  <Accordion title="Telemetry never fails a run">
+    Observer exceptions are logged and ignored.
+  </Accordion>
+</AccordionGroup>
+
+## Packages in langbraid-core
+
+| Package | Contents |
+| --- | --- |
+| `agent` | `Agent`, `AgentBuilder`, `RunOptions` |
+| `tool` | `Tool`, `Tools`, `ToolSpec`, `ToolEffect`, `ToolOutput`, `ToolContext`, `ToolProvider`, `FatalToolException` |
+| `model` | `ChatModel`, `ChatRequest`, `ChatResponse`, `ChatDelta`, `ModelInfo`, `StopReason`, `ModelException` |
+| `message` | `Message`, `Part`, `ProviderData` |
+| `run` | `RunResult`, `RunId`, `Limits`, `RetryPolicy`, `Cancellation`, `Usage`, contexts and exceptions |
+| `approval` | `PendingDecision`, `Decision` |
+| `event` | `RunEvent`, `RunEventJson` |
+| `interceptor` | `ModelInterceptor`, `ToolInterceptor` |
+| `journal` | `RunStore`, `InMemoryRunStore`, `JournalEntry`, `ConflictException` |
+| `observe` | `RunObserver` and the observation interfaces |
+| `record` | `RunRecord`, `RunRecordExporter`, `RunTimeline`, `RunGraph`, `Redaction` |
+| `prompt` | `Prompts` |
+| `schema` | `@Description` |
+| `internal.*` | The engine, journal codec, JSON and schema support. Not public API. |
+
+Packages have no dependency cycles, and only `agent` may use `internal.engine`. Both rules are checked by ArchUnit tests.
+
+## Threading model
+
+- `ChatModel.chat` blocks, and passes streamed output to a callback on the calling thread. This suits virtual threads and keeps one code path for streaming and non-streaming calls.
+- A run executes on the thread that called `run` or `resume`.
+- Tool calls in one turn run in parallel, each on its own virtual thread. Their results keep the model's order.
+- `StructuredTaskScope` isn't used, because it is still a preview API in Java 21.
+- Events from one run are delivered one at a time, in order, possibly from different threads.
+
+## Two records of a run
+
+| | Journal | Run record |
+| --- | --- | --- |
+| For | Resuming runs | People and tools that explain runs |
+| Format | Internal, versioned | Documented JSON with a published schema |
+| Lifetime | Can be deleted when the run ends | Can be kept for years |
+| Redaction | Never | On export |
+
+They are kept apart so crash recovery can change without breaking outside readers. See [Journal and resume](/developer/journal-and-resume) and the [run record format](/reference/run-record-format).
+
+## Read next
+
+<Columns cols={2}>
+  <Card title="The agent loop" icon="arrows-spin" href="/developer/agent-loop">Step by step, with planning and pausing.</Card>
+  <Card title="Extension points" icon="puzzle-piece" href="/developer/extension-points">Every interface you can implement.</Card>
+</Columns>

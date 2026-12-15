@@ -1,0 +1,133 @@
+---
+title: "Installation"
+description: "Add LangBraid to a Maven or Gradle build, choose modules, and build a snapshot from source."
+icon: "download"
+---
+
+import Prerelease from "/snippets/prerelease.mdx";
+
+## Requirements
+
+- Java 21 or later. LangBraid uses records, sealed types, pattern matching and virtual threads.
+- Maven 3.9 or later, or Gradle.
+
+<Prerelease />
+
+## Use the BOM
+
+The bill of materials (BOM) keeps every LangBraid module on the same version. Import it once, then add modules without versions.
+
+<CodeGroup>
+```xml Maven
+<dependencyManagement>
+    <dependencies>
+        <dependency>
+            <groupId>uk.appsthatmatter.langbraid</groupId>
+            <artifactId>langbraid-bom</artifactId>
+            <version>0.1.0-SNAPSHOT</version>
+            <type>pom</type>
+            <scope>import</scope>
+        </dependency>
+    </dependencies>
+</dependencyManagement>
+
+<dependencies>
+    <dependency>
+        <groupId>uk.appsthatmatter.langbraid</groupId>
+        <artifactId>langbraid-core</artifactId>
+    </dependency>
+    <dependency>
+        <groupId>uk.appsthatmatter.langbraid</groupId>
+        <artifactId>langbraid-anthropic</artifactId>
+    </dependency>
+    <dependency>
+        <groupId>uk.appsthatmatter.langbraid</groupId>
+        <artifactId>langbraid-test</artifactId>
+        <scope>test</scope>
+    </dependency>
+</dependencies>
+```
+
+```kotlin Gradle (Kotlin)
+dependencies {
+    implementation(platform("uk.appsthatmatter.langbraid:langbraid-bom:0.1.0-SNAPSHOT"))
+    implementation("uk.appsthatmatter.langbraid:langbraid-core")
+    implementation("uk.appsthatmatter.langbraid:langbraid-anthropic")
+    testImplementation("uk.appsthatmatter.langbraid:langbraid-test")
+}
+```
+
+```groovy Gradle (Groovy)
+dependencies {
+    implementation platform('uk.appsthatmatter.langbraid:langbraid-bom:0.1.0-SNAPSHOT')
+    implementation 'uk.appsthatmatter.langbraid:langbraid-core'
+    implementation 'uk.appsthatmatter.langbraid:langbraid-anthropic'
+    testImplementation 'uk.appsthatmatter.langbraid:langbraid-test'
+}
+```
+</CodeGroup>
+
+The BOM has no parent POM, so importing it doesn't change the versions of your other dependencies.
+
+## Choose modules
+
+You always need `langbraid-core`. Add one module for each model provider you use, and the others as you need them.
+
+| Module | Add it to | Extra dependencies |
+| --- | --- | --- |
+| `langbraid-core` | Build agents, tools, approvals and run records | SLF4J, Jackson |
+| `langbraid-anthropic` | Use [Claude](/integrations/models/claude) | Anthropic Java SDK |
+| `langbraid-openai` | Use [OpenAI](/integrations/models/openai) | OpenAI Java SDK |
+| `langbraid-gemini` | Use [Gemini](/integrations/models/gemini) | Google Gen AI Java SDK |
+| `langbraid-ollama` | Use [Ollama](/integrations/models/ollama) | None |
+| `langbraid-huggingface` | Use [Hugging Face](/integrations/models/huggingface) | None |
+| `langbraid-postgres` | Keep runs in [PostgreSQL](/integrations/stores/postgres) | None. You supply the JDBC driver and `DataSource`. |
+| `langbraid-otel` | Send [OpenTelemetry](/integrations/observability/opentelemetry) traces and metrics | OpenTelemetry API |
+| `langbraid-test` | [Test agents](/tutorials/testing) offline | JUnit |
+
+See [Modules](/reference/modules) for what each module contains.
+
+## Use a snapshot build
+
+Until 0.1.0 is published, install LangBraid into your local Maven repository:
+
+```bash
+git clone https://github.com/atmenterprise/langbraid.git
+cd langbraid
+mvn install -DskipTests
+```
+
+Then use version `0.1.0-SNAPSHOT`. Gradle builds also need `mavenLocal()` in their repositories:
+
+```kotlin build.gradle.kts
+repositories {
+    mavenLocal()
+    mavenCentral()
+}
+```
+
+## Logging
+
+LangBraid logs through SLF4J and never logs prompt or tool content. Add any SLF4J binding, such as Logback, to see its messages. Without one, SLF4J prints a warning and discards them.
+
+## Java modules
+
+Each jar declares a stable automatic module name, its root package. Applications on the module path can require it:
+
+```java module-info.java
+module my.app {
+    requires uk.appsthatmatter.langbraid.core;
+    requires uk.appsthatmatter.langbraid.anthropic;
+}
+```
+
+LangBraid reads and creates your tool input and output records by reflection. If those records are in a named module, open their package to LangBraid:
+
+```java module-info.java
+module my.app {
+    requires uk.appsthatmatter.langbraid.core;
+    opens com.example.agents.tools to uk.appsthatmatter.langbraid.core;
+}
+```
+
+The jars have no `module-info.java`, so packages named `internal` aren't hidden by the module system. Don't use them: they can change in any release.

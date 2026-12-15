@@ -1,0 +1,102 @@
+---
+title: "The agent loop"
+description: "What happens, step by step, between agent.run and the result: requests, tool planning, approvals, answers and limits."
+icon: "arrows-spin"
+---
+
+Every run, new or resumed, goes through the same loop. This page describes it in the order it happens.
+
+```mermaid
+flowchart TD
+    S([run or resume]) --> J[Read the journal and rebuild the conversation]
+    J --> P{Unfinished tool calls?}
+    P -- yes --> PL[Plan each tool call]
+    P -- no --> R
+    PL --> W{Any waiting for a person?}
+    W -- yes --> PA[Save decision requests and pause]
+    W -- no --> T[Run tools in parallel and save results]
+    T --> R[Build the next request]
+    R --> L{Limits OK?}
+    L -- no --> LR([LimitReached])
+    L -- yes --> M[Call the model through interceptors, with retries]
+    M --> SV[Save the response]
+    SV --> A{Final answer?}
+    A -- yes --> C{Valid for the output type?}
+    C -- yes --> D([Completed])
+    C -- "no, repairs left" --> RP[Add a repair message] --> R
+    C -- "no, none left" --> F([InvalidOutputException])
+    A -- tool calls --> PL
+    PA --> AW([AwaitingDecision])
+```
+
+## 1. Start or resume
+
+A new run writes its first journal entry, with a fingerprint of the agent's instructions, tools and output schema. A resumed run reads its journal, checks the fingerprint, and rebuilds the conversation from it. Model calls already in the journal aren't repeated.
+
+If the run uses a `ToolProvider`, its tools are fetched once, here, and stay fixed for the run.
+
+## 2. Build the request
+
+A `ChatRequest` holds:
+
+| Field | Contents |
+| --- | --- |
+| `instructions` | The agent's instructions |
+| `messages` | The conversation so far, only ever appended to |
+| `tools` | The tool specs, plus the answer tool if the output is typed and the model lacks structured output |
+| `outputSchemaJson` | The output record's schema, if the model supports structured output |
+| `maxOutputTokens` | From the builder, 16,000 by default |
+
+Provider data from other providers is left in the messages. Each provider module sends back only its own.
+
+## 3. Check limits, then call the model
+
+Limits on model calls, tokens, time and depth are checked before each call. The call passes through the model interceptors, outermost first, to the `ChatModel`.
+
+If the model fails with a retryable `ModelException`, LangBraid waits under the [retry policy](/tutorials/limits-retries-cancellation#retries) and tries again. An attempt that had streamed text produces an `AttemptDiscarded` event. Every attempt is recorded.
+
+## 4. Handle the response
+
+| Stop reason | What happens |
+| --- | --- |
+| `COMPLETE` | The text is the answer. For typed output, it is parsed and checked against the schema. |
+| `TOOL_CALLS` | The tool calls are planned and run |
+| `MAX_TOKENS` | The answer was cut off. A typed answer then fails its check. |
+| `REFUSED` | The model declined. The refusal is recorded. |
+
+An invalid typed answer gets a repair message, from `Prompts.invalidOutput`, and another model call, up to `maxOutputRepairs` times.
+
+## 5. Plan each tool call
+
+Each tool call is planned from what the journal knows about it:
+
+| Known about the call | Plan |
+| --- | --- |
+| It has a result | Done. Use the result. |
+| A person rejected it | Return the rejection to the model |
+| A person approved it, or replaced its arguments | Run it, with the approved arguments |
+| It started but has no result (a crash) | `READ_ONLY` or `IDEMPOTENT`: run again. `SIDE_EFFECT`: wait for a person, `OUTCOME_UNKNOWN`. |
+| It requires approval and its arguments are valid | Wait for a person, `APPROVAL_REQUIRED` |
+| Otherwise | Run it |
+
+Invalid arguments are returned to the model as an error without asking anyone, because there is nothing to approve.
+
+## 6. Run tools
+
+Calls that can run do so in parallel on virtual threads, unless the agent has `sequentialTools()`. For each call, LangBraid:
+
+1. checks the arguments against the tool's schema;
+2. passes the call through the tool interceptors;
+3. saves `tool_started`, *before* running the tool;
+4. runs the tool;
+5. saves the result, or an error result if the tool threw.
+
+Results are added to the conversation in the model's order, whatever order the tools finished in.
+
+## 7. Pause, or continue
+
+If any call is waiting for a person, the run saves a decision request for each and returns `AwaitingDecision`, after the other tools from that turn have finished. Otherwise the loop goes back to step 2.
+
+## Ending
+
+A run that pauses writes `run_paused` to the journal; a run that ends writes `run_finished`. Either way, a `RunFinished` event reports `COMPLETED`, `AWAITING_DECISION`, `LIMIT_REACHED`, `CANCELLED` or `FAILED`. Failures are thrown as `AgentException` after they are recorded, so even a failed run has a complete run record.

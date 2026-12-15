@@ -1,0 +1,97 @@
+---
+title: "PostgreSQL"
+description: "Keep run journals in PostgreSQL with plain JDBC, so runs can pause in one process and resume in another."
+icon: "database"
+---
+
+`langbraid-postgres` keeps run journals in a PostgreSQL table, using plain JDBC through your application's `DataSource`. Use it when runs must survive restarts or move between servers.
+
+## Install
+
+Add the module and a PostgreSQL JDBC driver. LangBraid doesn't bring its own driver, so you choose the version.
+
+<CodeGroup>
+```xml Maven
+<dependency>
+    <groupId>uk.appsthatmatter.langbraid</groupId>
+    <artifactId>langbraid-postgres</artifactId>
+</dependency>
+<dependency>
+    <groupId>org.postgresql</groupId>
+    <artifactId>postgresql</artifactId>
+    <version>42.7.15</version>
+</dependency>
+```
+
+```kotlin Gradle
+implementation("uk.appsthatmatter.langbraid:langbraid-postgres")
+implementation("org.postgresql:postgresql:42.7.15")
+```
+</CodeGroup>
+
+## Use it
+
+```java
+PGSimpleDataSource dataSource = new PGSimpleDataSource();
+dataSource.setUrl("jdbc:postgresql://localhost:5432/app?user=app&password=secret");
+
+PostgresRunStore store = new PostgresRunStore(dataSource);
+store.createTableIfMissing();
+
+Agent<String> agent = Agent.builder("writer")
+        .model(model)
+        .store(store)
+        .build();
+```
+
+In production, pass your connection pool, such as HikariCP, as the `DataSource`.
+
+## The table
+
+By default the table is `langbraid_journal`. Choose another name, optionally with a schema:
+
+```java
+PostgresRunStore store = new PostgresRunStore(dataSource, "app.agent_journal");
+```
+
+The name must be a plain SQL identifier.
+
+`createTableIfMissing()` creates it if needed. If you manage your schema with a migration tool such as Flyway or Liquibase, use `createTableSql()` to get the statement instead:
+
+```sql
+create table if not exists langbraid_journal (
+    run_id text not null,
+    sequence bigint not null,
+    at timestamptz not null,
+    format_version integer not null,
+    type text not null,
+    data text not null,
+    primary key (run_id, sequence)
+)
+```
+
+The data column is `text`, not `jsonb`, because entries must be kept exactly as written.
+
+## How concurrent resumes are handled
+
+Each append runs in its own transaction. If two processes append to the same run at the same position, the primary key lets only one succeed, and the other gets a `ConflictException`. See [One writer wins](/tutorials/durable-runs#one-writer-wins).
+
+## Try it with Docker
+
+```bash
+docker run -d --name langbraid-postgres -e POSTGRES_PASSWORD=example \
+  -p 127.0.0.1:55432:5432 postgres:17-alpine
+export LANGBRAID_POSTGRES_URL='jdbc:postgresql://127.0.0.1:55432/postgres?user=postgres&password=example'
+```
+
+Then run `ApprovalExample`, stop it while it waits for approval, and resume it from a new process. See [Runnable examples](/examples/runnable-examples#approval-that-survives-a-restart).
+
+## Operations
+
+- **Retention.** Rows of finished runs aren't deleted automatically. Delete old runs on a schedule if you don't need them, after exporting any [run records](/tutorials/run-records) you want to keep.
+- **Access.** The table holds prompts, answers and tool data. Restrict who can read it, and consider encryption at rest.
+- **Failures.** A database error is thrown as `RunStoreException`.
+
+## Guarantees
+
+`PostgresRunStore` passes [`RunStoreContract`](/developer/contract-tests#run-stores), including the crash tests, against a real PostgreSQL in Docker.

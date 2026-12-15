@@ -1,47 +1,210 @@
 ---
 title: "Quickstart"
-description: "Begin with a guide on the fastest path to a successful outcome"
+description: "Build an agent that calls a tool and streams its answer, then see a record of what it did."
+icon: "rocket"
 ---
 
-Describe how someone begins using your product. What is the first thing they need to do? Are there any prerequisites?
+import Prerelease from "/snippets/prerelease.mdx";
 
-A quickstart should take someone from zero to using your product. They'll get a quick win and a sense of what they can accomplish.
+In about 15 minutes you will build an agent that calls a tool, streams its answer, and prints a timeline of what it did.
 
 ## Prerequisites
 
-Before you begin, you must have:
+- Java 21 or later
+- Maven 3.9 or later, or Gradle
+- One model, from the table below
 
-- Requirement one (for example, Node.js 18+, a free account, an API key)
-- Requirement two (for example, a compatible device, a compatible browser, a compatible operating system)
+| Model | What you need |
+| --- | --- |
+| Ollama (free, local) | [Ollama](https://ollama.com) running, and `ollama pull qwen3:1.7b` |
+| Claude | `ANTHROPIC_API_KEY`, or sign in with `ant auth login` |
+| OpenAI | `OPENAI_API_KEY` |
+| Gemini | `GEMINI_API_KEY` |
+| Hugging Face | `HF_TOKEN`, a token allowed to call Inference Providers |
 
-## Get started
+<Prerelease />
 
 <Steps>
-  <Step title="Install">
-    Describe how to install your product or sign up.
+  <Step title="Add LangBraid">
+    Import the BOM, then add the core and one provider module without versions. The [Installation](/installation) page lists every module.
 
-    ```bash inline
-    npm install your-package
+    <CodeGroup>
+    ```xml Maven
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>uk.appsthatmatter.langbraid</groupId>
+                <artifactId>langbraid-bom</artifactId>
+                <version>0.1.0-SNAPSHOT</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+
+    <dependencies>
+        <dependency>
+            <groupId>uk.appsthatmatter.langbraid</groupId>
+            <artifactId>langbraid-core</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>uk.appsthatmatter.langbraid</groupId>
+            <!-- or langbraid-anthropic, -openai, -gemini, -huggingface -->
+            <artifactId>langbraid-ollama</artifactId>
+        </dependency>
+    </dependencies>
     ```
+
+    ```kotlin Gradle (Kotlin)
+    dependencies {
+        implementation(platform("uk.appsthatmatter.langbraid:langbraid-bom:0.1.0-SNAPSHOT"))
+        implementation("uk.appsthatmatter.langbraid:langbraid-core")
+        // or langbraid-anthropic, -openai, -gemini, -huggingface
+        implementation("uk.appsthatmatter.langbraid:langbraid-ollama")
+    }
+    ```
+    </CodeGroup>
   </Step>
-  <Step title="Configure">
-    Describe any setup or configuration needed before first use.
 
-    ```bash inline
-    your-cli init
+  <Step title="Create a model">
+    Pick one. Each reads its credentials from the environment.
+
+    <CodeGroup>
+    ```java Ollama
+    ChatModel model = OllamaModel.builder("qwen3:1.7b").build();
     ```
+
+    ```java Claude
+    ChatModel model = ClaudeModel.builder("claude-opus-5-5").build();
+    ```
+
+    ```java OpenAI
+    ChatModel model = OpenAiModel.builder("gpt-5.2").build();
+    ```
+
+    ```java Gemini
+    ChatModel model = GeminiModel.builder("gemini-3-flash-preview").build();
+    ```
+
+    ```java Hugging Face
+    ChatModel model = HuggingFaceModel.builder("openai/gpt-oss-120b").build();
+    ```
+    </CodeGroup>
   </Step>
-  <Step title="Run it">
-    Show the first thing a user does to see it working.
 
-    ```bash inline
-    your-cli start
+  <Step title="Give the agent a tool">
+    A tool is a name, a description, a record for its input and a function. The record becomes the JSON Schema the model sees. LangBraid checks the model's arguments against it before your function runs.
+
+    ```java
+    record City(String name) {}
+
+    Tool weather = Tools.of("get_weather", "Today's weather in a city.", City.class,
+            ToolEffect.READ_ONLY, (city, context) -> "Sunny and 21°C in " + city.name());
+
+    Agent<String> agent = Agent.builder("forecaster")
+            .model(model)
+            .instructions("Use the tools. Answer in one sentence.")
+            .tools(weather)
+            .build();
     ```
+
+    `ToolEffect` says whether a tool is safe to repeat: `READ_ONLY`, `IDEMPOTENT` or `SIDE_EFFECT`. It matters when a run resumes after a crash, so describe it truthfully.
+  </Step>
+
+  <Step title="Run it and stream the answer">
+    ```java
+    RunResult<String> result = agent.run("What is the weather in Leeds?", event -> {
+        switch (event) {
+            case RunEvent.TextDelta text -> System.out.print(text.text());
+            case RunEvent.ToolStarted tool -> System.out.println("[" + tool.toolName() + "]");
+            case RunEvent.MessageCompleted done -> System.out.println();
+            default -> { }
+        }
+    });
+    ```
+
+    Keep the `default` branch: new event types may be added. If you only want the answer, `agent.call("...")` returns it directly.
+  </Step>
+
+  <Step title="See what happened">
+    ```java
+    System.out.println(RunTimeline.render(agent.runRecord(result.run())));
+    ```
+
+    The timeline lists each model call with what was sent, the tool call and its result, the tokens used and how long each step took. `record.toJson()` gives the same record as JSON.
   </Step>
 </Steps>
 
-<Check>
-  Give people a way to get help. This could be a link to a support page, a chat with a customer support agent, or a forum for your product.
+## Complete code
 
-  Example: Need help? Reach out to us at [support@yourcompany.com](mailto:support@yourcompany.com).
-</Check>
+```java QuickstartExample.java expandable
+import uk.appsthatmatter.langbraid.core.agent.Agent;
+import uk.appsthatmatter.langbraid.core.event.RunEvent;
+import uk.appsthatmatter.langbraid.core.model.ChatModel;
+import uk.appsthatmatter.langbraid.core.record.RunTimeline;
+import uk.appsthatmatter.langbraid.core.run.RunResult;
+import uk.appsthatmatter.langbraid.core.tool.Tool;
+import uk.appsthatmatter.langbraid.core.tool.ToolEffect;
+import uk.appsthatmatter.langbraid.core.tool.Tools;
+import uk.appsthatmatter.langbraid.ollama.OllamaModel;
+
+public final class QuickstartExample {
+
+    /** What the model must send to the tool. */
+    record City(String name) {}
+
+    public static void main(String[] args) {
+        ChatModel model = OllamaModel.builder("qwen3:1.7b").build();
+
+        Tool weather = Tools.of("get_weather", "Today's weather in a city.", City.class,
+                ToolEffect.READ_ONLY, (city, context) -> "Sunny and 21°C in " + city.name());
+
+        Agent<String> agent = Agent.builder("forecaster")
+                .model(model)
+                .instructions("Use the tools. Answer in one sentence.")
+                .tools(weather)
+                .build();
+
+        RunResult<String> result = agent.run("What is the weather in Leeds?", event -> {
+            switch (event) {
+                case RunEvent.TextDelta text -> System.out.print(text.text());
+                case RunEvent.ToolStarted tool -> System.out.println("[" + tool.toolName() + "]");
+                case RunEvent.MessageCompleted done -> System.out.println();
+                default -> { }
+            }
+        });
+
+        System.out.println(RunTimeline.render(agent.runRecord(result.run())));
+    }
+}
+```
+
+## Run it without writing anything
+
+The same code is `QuickstartExample` in the repository's [examples](https://github.com/atmenterprise/langbraid/tree/main/examples). From the root of a clone:
+
+```bash
+mvn -q install -DskipTests
+mvn -q -pl examples exec:java \
+  -Dexec.mainClass=uk.appsthatmatter.langbraid.examples.quickstart.QuickstartExample \
+  -Dexec.args="ollama"
+```
+
+Replace `ollama` with `claude`, `openai`, `gemini` or `huggingface`, optionally followed by a model name.
+
+## Next steps
+
+<Columns cols={2}>
+  <Card title="Core concepts" icon="lightbulb" href="/concepts">
+    Agents, runs, tools, effects, the journal and run records.
+  </Card>
+  <Card title="Typed answers" icon="brackets-curly" href="/tutorials/structured-output">
+    Get a Java record back instead of text.
+  </Card>
+  <Card title="Human approval" icon="user-check" href="/tutorials/approvals">
+    Pause before a risky tool runs, and resume later.
+  </Card>
+  <Card title="Providers" icon="plug" href="/integrations/models/overview">
+    Settings and native features of each model provider.
+  </Card>
+</Columns>

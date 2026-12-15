@@ -1,0 +1,94 @@
+---
+title: "Hugging Face"
+description: "Use open models through Hugging Face Inference Providers, choosing the provider or a routing policy such as fastest."
+icon: "face-smile"
+---
+
+`langbraid-huggingface` calls [Hugging Face Inference Providers](https://huggingface.co/docs/inference-providers) through the router's OpenAI-compatible Chat Completions API, with the JDK's HTTP client. It adds no dependencies.
+
+## Install
+
+<CodeGroup>
+```xml Maven
+<dependency>
+    <groupId>uk.appsthatmatter.langbraid</groupId>
+    <artifactId>langbraid-huggingface</artifactId>
+</dependency>
+```
+
+```kotlin Gradle
+implementation("uk.appsthatmatter.langbraid:langbraid-huggingface")
+```
+</CodeGroup>
+
+## Credentials
+
+Set `HF_TOKEN` to a Hugging Face access token with permission to call Inference Providers.
+
+## Create a model
+
+```java
+ChatModel model = HuggingFaceModel.builder("openai/gpt-oss-120b")
+        .provider("fastest")
+        .build();
+```
+
+## Settings
+
+| Setting | Default | Notes |
+| --- | --- | --- |
+| `provider` | Chosen by Hugging Face | An inference provider such as `cerebras` or `together`, or a policy: `fastest`, `cheapest` or `preferred` |
+| `tools` | On | Turn off if the model or provider can't call tools |
+| `structuredOutput` | On | Turn off if the model or provider can't follow a JSON Schema |
+| `token` | `HF_TOKEN` | |
+| `baseUrl` | `https://router.huggingface.co/v1` | |
+| `temperature`, `seed` | The provider's own | `seed` makes answers repeatable with a temperature of 0, for providers that support it |
+| `httpClient` | A new `HttpClient` | Your own `java.net.http.HttpClient` |
+
+The provider is added to the model name as `model:provider`, as the router expects. A provider name can't be blank or contain a colon.
+
+## Say what the model can't do
+
+Support for tools and structured output varies by model and by provider. Both are reported as supported unless you turn them off. Check the model's page on Hugging Face and turn off what it lacks, so problems appear when the agent is built rather than during a run:
+
+```java
+ChatModel model = HuggingFaceModel.builder("some-org/small-model")
+        .provider("together")
+        .tools(false)
+        .structuredOutput(false)
+        .build();
+```
+
+With `structuredOutput(false)`, typed answers are asked for through a tool call instead. With both off, only agents that have no tools and answer with text can use the model: building any other agent fails.
+
+## Examples
+
+### Choose the provider
+
+This is `HuggingFaceProviderExample`, which also prints the run's timeline:
+
+```java
+HuggingFaceModel model = HuggingFaceModel.builder("openai/gpt-oss-120b")
+        .provider("cerebras")
+        .build();
+Agent<String> agent = Agent.builder("puzzler").model(model).build();
+
+RunResult<String> result = agent.run("A bat and a ball cost 1.10 in total."
+        + " The bat costs 1.00 more than the ball. How much does the ball cost?");
+System.out.println(RunTimeline.render(agent.runRecord(result.run())));
+```
+
+### Tools
+
+```java
+Agent<String> agent = Agent.builder("stock-checker")
+        .model(HuggingFaceModel.builder("openai/gpt-oss-120b").provider("fastest").build())
+        .tools(findWarehouse, countStock)
+        .build();
+```
+
+## Notes
+
+- Reasoning that a provider streams, as `reasoning_content` or `reasoning`, is recorded and streamed, but not sent back, because providers differ in whether they accept it.
+- Schemas are sent with `strict: false`. LangBraid checks answers against the schema itself.
+- Run `HuggingFaceProviderExample` and `StreamingExample` with `huggingface` to try it. See [Runnable examples](/examples/runnable-examples).

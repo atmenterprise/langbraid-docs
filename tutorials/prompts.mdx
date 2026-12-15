@@ -1,0 +1,68 @@
+---
+title: "Prompts"
+description: "See and replace every text LangBraid itself sends to a model."
+icon: "message-lines"
+---
+
+LangBraid sends nothing to a model that you can't see or replace. Your instructions, the user's input and tool results are sent as they are. When LangBraid itself must tell the model something, such as that an answer didn't match the schema or that a person rejected a tool call, the text comes from `Prompts`.
+
+## Default texts
+
+| Method | When it is sent | Default text |
+| --- | --- | --- |
+| `invalidOutput(problem)` | A typed answer didn't match its schema | The answer does not match the required format: *problem*. Reply again with the corrected answer only. |
+| `outputToolName()` | Name of the tool that collects typed answers from models without structured output | `submit_answer` |
+| `outputToolDescription()` | Description of that tool | Submit the final answer. Call this once, after all other tools have finished. |
+| `outputToolNotAlone()` | The answer tool was called together with other tools | Not accepted. Read the other tool results first, then submit the final answer. |
+| `outputToolNotCalled()` | The model answered with text instead of the answer tool | Submit the final answer by calling `submit_answer`. |
+| `unknownTool(name, available)` | The model called a tool that doesn't exist | There is no tool named *name*. Available tools: … |
+| `invalidArguments(problem)` | Tool arguments didn't match the schema | Invalid arguments: *problem* |
+| `toolFailed(tool, exception)` | A tool threw an exception | *tool* failed: *the exception's message* |
+| `agentStopped(agent, reason)` | An agent used as a tool stopped without an answer | *agent* stopped without an answer: *reason* |
+| `toolRejected(tool, reason)` | A person rejected a tool call | A person rejected this call to *tool*: *reason* |
+| `toolNotRepeated(tool, reason)` | After a crash, a person chose not to run an interrupted tool again | *tool* was interrupted and was not run again, so it may or may not have taken effect: *reason* |
+
+## Replace a text
+
+`Prompts` is an interface whose methods all have defaults. Override the ones you want to change:
+
+```java
+Prompts prompts = new Prompts() {
+    @Override
+    public String toolRejected(String toolName, String reason) {
+        return "Not allowed: " + reason;
+    }
+
+    @Override
+    public String toolFailed(String toolName, Exception failure) {
+        return toolName + " is unavailable. Try another way, or tell the user.";
+    }
+};
+
+Agent<String> agent = Agent.builder("support")
+        .model(model)
+        .prompts(prompts)
+        .build();
+```
+
+## Translate the texts
+
+If your agent works in another language, translate every text so the model sees one language:
+
+```java
+Prompts french = new Prompts() {
+    @Override
+    public String toolRejected(String toolName, String reason) {
+        return "Une personne a refusé cet appel à " + toolName + " : " + reason;
+    }
+    // ...the other methods
+};
+```
+
+## Keep secrets out of tool errors
+
+`toolFailed` sends the exception's message to the model by default. Never put secrets, credentials or stack traces in exception messages that tools throw, or override `toolFailed` to send a fixed text.
+
+## Check what was sent
+
+Every request is recorded in the [run record](/tutorials/run-records), including the texts above. In tests, `ScriptedModel.requests()` returns every request the model received, so you can assert on the exact text. See [Testing](/tutorials/testing).

@@ -1,0 +1,142 @@
+---
+title: "Runnable examples"
+description: "Complete programs in the repository that you can run against any of the five providers."
+icon: "play"
+---
+
+The repository's [`examples`](https://github.com/atmenterprise/langbraid/tree/main/examples) module holds complete programs. They are compiled with every build, so they always match the current API. Each topic has its own package under `uk.appsthatmatter.langbraid.examples`.
+
+## Before you start
+
+Build once from the root of a clone:
+
+```bash
+git clone https://github.com/atmenterprise/langbraid.git
+cd langbraid
+mvn -q install -DskipTests
+```
+
+Most examples take the provider as their first argument, optionally followed by a model:
+
+| Argument | Default model | Credentials |
+| --- | --- | --- |
+| `claude` | `claude-opus-5-5` | `ANTHROPIC_API_KEY`, or `ant auth login` |
+| `openai` | `gpt-5.2` | `OPENAI_API_KEY` |
+| `gemini` | `gemini-3-flash-preview` | `GEMINI_API_KEY` |
+| `ollama` | `qwen3:1.7b` | None. `OLLAMA_URL` if Ollama isn't at `http://localhost:11434`. |
+| `huggingface` | `openai/gpt-oss-120b` | `HF_TOKEN` |
+
+<Warning>
+  Examples that call Claude, OpenAI, Gemini or Hugging Face make billed requests.
+</Warning>
+
+## Feature examples
+
+<AccordionGroup>
+  <Accordion title="Quickstart: one tool, a streamed answer and a timeline" icon="rocket">
+    `quickstart.QuickstartExample` is the code from the [quickstart](/quickstart).
+
+    ```bash
+    mvn -q -pl examples exec:java \
+      -Dexec.mainClass=uk.appsthatmatter.langbraid.examples.quickstart.QuickstartExample \
+      -Dexec.args="ollama"
+    ```
+  </Accordion>
+  <Accordion title="Streaming: the same agent on every provider" icon="wave-square">
+    `streaming.StreamingExample` streams an agent that needs two tools, where the second needs an ID that only the first returns, then prints the timeline. Only the model changes between providers.
+
+    <CodeGroup>
+    ```bash Ollama
+    ollama pull qwen3:1.7b
+    mvn -q -pl examples exec:java \
+      -Dexec.mainClass=uk.appsthatmatter.langbraid.examples.streaming.StreamingExample \
+      -Dexec.args="ollama qwen3:1.7b"
+    ```
+
+    ```bash Claude
+    mvn -q -pl examples exec:java \
+      -Dexec.mainClass=uk.appsthatmatter.langbraid.examples.streaming.StreamingExample \
+      -Dexec.args="claude"
+    ```
+
+    ```bash OpenAI
+    mvn -q -pl examples exec:java \
+      -Dexec.mainClass=uk.appsthatmatter.langbraid.examples.streaming.StreamingExample \
+      -Dexec.args="openai gpt-5.2"
+    ```
+
+    ```bash Gemini
+    mvn -q -pl examples exec:java \
+      -Dexec.mainClass=uk.appsthatmatter.langbraid.examples.streaming.StreamingExample \
+      -Dexec.args="gemini gemini-3-flash-preview"
+    ```
+
+    ```bash Hugging Face
+    mvn -q -pl examples exec:java \
+      -Dexec.mainClass=uk.appsthatmatter.langbraid.examples.streaming.StreamingExample \
+      -Dexec.args="huggingface openai/gpt-oss-120b"
+    ```
+    </CodeGroup>
+  </Accordion>
+  <Accordion title="Approval that survives a restart" icon="user-check">
+    `approval.ApprovalExample` asks before it saves a note. The paused run is kept in PostgreSQL, so you can stop the process while it waits, even with `kill -9`, and finish the run from another one.
+
+    ```bash
+    docker run -d --name langbraid-example-postgres -e POSTGRES_PASSWORD=example \
+      -p 127.0.0.1:55432:5432 postgres:17-alpine
+    export LANGBRAID_POSTGRES_URL='jdbc:postgresql://127.0.0.1:55432/postgres?user=postgres&password=example'
+
+    mvn -q -pl examples exec:java \
+      -Dexec.mainClass=uk.appsthatmatter.langbraid.examples.approval.ApprovalExample \
+      -Dexec.args="ollama"
+    # Stop it at the prompt, then:
+    mvn -q -pl examples exec:java \
+      -Dexec.mainClass=uk.appsthatmatter.langbraid.examples.approval.ApprovalExample \
+      -Dexec.args="ollama --resume <run ID>"
+    ```
+  </Accordion>
+  <Accordion title="Telemetry through an OpenTelemetry Collector" icon="chart-line">
+    `telemetry.TelemetryExample` runs an agent that calls a tool and a nested agent, sends traces and metrics over OTLP, and prints the timeline and a Mermaid run graph. It uses the standard `OTEL_*` variables, sending to `http://localhost:4318` by default.
+
+    ```bash
+    mvn -q -pl examples exec:java \
+      -Dexec.mainClass=uk.appsthatmatter.langbraid.examples.telemetry.TelemetryExample \
+      -Dexec.args="ollama"
+    ```
+
+    If the collector is down, the run is unaffected and export errors are only logged.
+  </Accordion>
+</AccordionGroup>
+
+## Provider examples
+
+Each shows one feature that only that provider has. They are in the `providers` package.
+
+| Example | Shows | Read more |
+| --- | --- | --- |
+| `ClaudeReasoningExample` | Claude streams a summary of its reasoning, at the effort you choose | [Claude](/integrations/models/claude) |
+| `OpenAiReasoningExample` | OpenAI streams reasoning summaries and carries encrypted reasoning between calls, without storing anything at OpenAI | [OpenAI](/integrations/models/openai) |
+| `GeminiThinkingExample` | Gemini streams thought summaries at the thinking level you choose, and gets its thought signatures back | [Gemini](/integrations/models/gemini) |
+| `OllamaStructuredOutputExample` | Ollama's `format` field makes a local model's answer follow a record's schema | [Ollama](/integrations/models/ollama) |
+| `HuggingFaceProviderExample` | Hugging Face serves an open model through the inference provider or policy you choose | [Hugging Face](/integrations/models/huggingface) |
+
+```bash
+mvn -q -pl examples exec:java -Dexec.mainClass=uk.appsthatmatter.langbraid.examples.providers.ClaudeReasoningExample
+mvn -q -pl examples exec:java -Dexec.mainClass=uk.appsthatmatter.langbraid.examples.providers.OpenAiReasoningExample
+mvn -q -pl examples exec:java -Dexec.mainClass=uk.appsthatmatter.langbraid.examples.providers.GeminiThinkingExample
+mvn -q -pl examples exec:java -Dexec.mainClass=uk.appsthatmatter.langbraid.examples.providers.OllamaStructuredOutputExample
+mvn -q -pl examples exec:java -Dexec.mainClass=uk.appsthatmatter.langbraid.examples.providers.HuggingFaceProviderExample -Dexec.args="cerebras"
+```
+
+The provider examples take the model name as their first argument, instead of the provider. `HuggingFaceProviderExample` takes the inference provider or policy instead (default `fastest`).
+
+## Package layout
+
+| Package | Contents |
+| --- | --- |
+| `quickstart` | `QuickstartExample` |
+| `streaming` | `StreamingExample` |
+| `approval` | `ApprovalExample` |
+| `telemetry` | `TelemetryExample` |
+| `providers` | One example of a native feature for each provider |
+| `support` | `Models`, which picks the model from the command line |

@@ -1,0 +1,46 @@
+---
+title: "In-memory store"
+description: "The default run store: keeps recent runs in memory, for development, tests and agents that never pause across restarts."
+icon: "memory"
+---
+
+`InMemoryRunStore` is in `langbraid-core`. An agent without a store uses one automatically.
+
+```java
+Agent<String> agent = Agent.builder("helper").model(model).build(); // uses an InMemoryRunStore
+```
+
+## When to use it
+
+| Use it for | Don't use it for |
+| --- | --- |
+| Development and tests | Runs that must survive a restart |
+| Agents that never pause | Approvals that may take longer than the process lives |
+| Short-lived command-line tools | Several processes or servers sharing runs |
+
+## Size
+
+It keeps the most recent 1,000 runs, and forgets the oldest when it is full. Choose another size:
+
+```java
+Agent<String> agent = Agent.builder("helper")
+        .model(model)
+        .store(new InMemoryRunStore(100))
+        .build();
+```
+
+Once a run has been forgotten, its run record can no longer be exported and it can't be resumed.
+
+## Share a store
+
+Agents that use the same store instance can read each other's runs, as long as each resumes only its own:
+
+```java
+InMemoryRunStore store = new InMemoryRunStore();
+Agent<String> writer = Agent.builder("writer").model(model).store(store).build();
+RunRecord record = new RunRecordExporter(store).export(runId);
+```
+
+## Guarantees
+
+`InMemoryRunStore` passes the same [`RunStoreContract`](/developer/contract-tests#run-stores) tests as every other store, including the crash tests. Appends are atomic, and a stale append fails with `ConflictException`.

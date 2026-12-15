@@ -1,55 +1,44 @@
-# Mintlify Starter Kit
+# LangBraid documentation
 
-Use the starter kit to get your docs deployed and ready to customize.
+The documentation site for [LangBraid](https://github.com/atmenterprise/langbraid), a Java 21 framework for LLM agents that are easy to write, safe to pause and resume, and testable without calling a model.
 
-Click the green **Use this template** button at the top of this repo to copy the Mintlify starter kit. The starter kit contains examples with
+It is built with [Mintlify](https://mintlify.com).
 
-- Guide pages
-- Navigation
-- Customizations
-- API reference pages
-- Use of popular components
+## Structure
 
-**[Follow the full quickstart guide](https://starter.mintlify.com/quickstart)**
+| Folder | Contents |
+| --- | --- |
+| `index.mdx`, `why-langbraid.mdx`, `quickstart.mdx`, `installation.mdx`, `concepts.mdx` | Get started |
+| `tutorials/` | One guide per feature |
+| `examples/` | Runnable examples and recipes |
+| `integrations/` | Model providers, run stores and OpenTelemetry |
+| `developer/` | Architecture, internals and extending LangBraid |
+| `reference/` | API, formats, configuration, roadmap and release notes |
+| `snippets/` | Reusable content |
+| `images/`, `logo/` | Diagrams and branding |
+| `docs.json` | Navigation, theme and settings |
 
-## AI-assisted writing
+## Preview locally
 
-Set up your AI coding tool to work with Mintlify:
+Requires Node.js.
 
 ```bash
-npx skills add https://mintlify.com/docs
+npx --yes mint@latest dev
 ```
 
-This command installs Mintlify's documentation skill for your configured AI tools like Claude Code, Cursor, Windsurf, and others. The skill includes component reference, writing standards, and workflow guidance.
+Open `http://localhost:3000`.
 
-See the guides for [Claude Code](https://www.mintlify.com/docs/guides/claude-code), [Codex](https://www.mintlify.com/docs/guides/codex), [Cursor](https://www.mintlify.com/docs/guides/cursor), and [Devin Desktop](https://www.mintlify.com/docs/guides/devin-desktop) for tool-specific setup.
+## Check before you push
 
-## Development
-
-Install the [Mintlify CLI](https://www.npmjs.com/package/mint) to preview your documentation changes locally. To install, use the following command:
-
-```
-npm i -g mint
+```bash
+npx --yes mint@latest validate
+npx --yes mint@latest broken-links
 ```
 
-Run the following command at the root of your documentation, where your `docs.json` is located:
+## Publishing
 
-```
-mint dev
-```
+Install the Mintlify GitHub app from the Mintlify dashboard. Changes pushed to the default branch are then deployed automatically.
 
-View your local preview at `http://localhost:3000`.
+## Writing
 
-## Publishing changes
-
-Install our GitHub app from your [dashboard](https://dashboard.mintlify.com/settings/organization/github-app) to propagate changes from your repo to your deployment. Changes are deployed to production automatically after pushing to the default branch.
-
-## Need help?
-
-### Troubleshooting
-
-- If your dev environment isn't running: Run `mint update` to ensure you have the most recent version of the CLI.
-- If a page loads as a 404: Make sure you are running in a folder with a valid `docs.json`.
-
-### Resources
-- [Mintlify documentation](https://mintlify.com/docs)
+See [AGENTS.md](AGENTS.md) for terminology, style and what to document.

@@ -1,0 +1,128 @@
+---
+title: "Durable runs"
+description: "How the journal lets runs pause, survive crashes and resume elsewhere without silently repeating side effects."
+icon: "floppy-disk"
+---
+
+Every LangBraid run writes an append-only journal as it goes. Because of it, a run can stop at any moment, from a pause for approval, a deploy or `kill -9`, and continue later in the same or another process.
+
+## What is saved
+
+The journal records, in order:
+
+- that the run started, and a fingerprint of the agent;
+- every model response;
+- every tool start, saved *before* the tool runs;
+- every tool result;
+- every request for a decision, and every decision;
+- the final outcome.
+
+Streamed text isn't saved: only completed messages are. The journal format is internal, but versioned so stored runs survive upgrades. To read a run from outside, use its [run record](/tutorials/run-records) instead.
+
+## Keep runs in a database
+
+By default an agent keeps its most recent 1,000 runs in memory. To resume a run in another process, use a shared store:
+
+```java
+PGSimpleDataSource dataSource = new PGSimpleDataSource();
+dataSource.setUrl("jdbc:postgresql://localhost:5432/app?user=app&password=secret");
+
+PostgresRunStore store = new PostgresRunStore(dataSource);
+store.createTableIfMissing();
+
+Agent<String> agent = Agent.builder("writer")
+        .model(model)
+        .tools(saveNote)
+        .store(store)
+        .build();
+```
+
+See [PostgreSQL](/integrations/stores/postgres), or write [your own store](/developer/custom-run-store).
+
+## Resume after a crash
+
+```java
+RunResult<String> result = agent.resume(runId);
+```
+
+Earlier model calls aren't repeated: their responses come from the journal. Finished tools aren't repeated either. A tool that was **running** when the process stopped is handled by its effect:
+
+| Tool effect | On resume |
+| --- | --- |
+| `READ_ONLY` | Runs again |
+| `IDEMPOTENT` | Runs again, with the same idempotency key |
+| `SIDE_EFFECT` | Never repeated automatically. The run returns `AwaitingDecision` with reason `OUTCOME_UNKNOWN`. |
+
+For an `OUTCOME_UNKNOWN` decision, a person checks whether the effect happened, then either approves (run it again) or rejects (tell the model it didn't finish, and why).
+
+```java
+if (result instanceof RunResult.AwaitingDecision<String> waiting) {
+    for (PendingDecision pending : waiting.pending()) {
+        if (pending.reason() == PendingDecision.Reason.OUTCOME_UNKNOWN) {
+            boolean sent = mailLog.contains(pending.argumentsJson());
+            decisions.add(sent
+                    ? pending.reject("ops", "It was sent before the restart")
+                    : pending.approve("ops"));
+        }
+    }
+}
+```
+
+<Note>
+  LangBraid can't guarantee that an external system does something exactly once. It guarantees that it never *silently* repeats a `SIDE_EFFECT` tool.
+</Note>
+
+## One writer wins
+
+Each append to the journal states the sequence number it expects. If two processes resume the same run, the first to write continues, and the second gets a `ConflictException` and stops. A side effect can't run twice because two workers picked up the same job.
+
+```mermaid
+sequenceDiagram
+    participant A as Worker A
+    participant S as RunStore
+    participant B as Worker B
+    A->>S: read journal (12 entries)
+    B->>S: read journal (12 entries)
+    A->>S: append at 12
+    S-->>A: ok
+    B->>S: append at 12
+    S-->>B: ConflictException
+```
+
+Don't resume a run that is still running in another process. Resuming a run that has finished returns its result again, or throws if it failed.
+
+## Find runs to resume
+
+LangBraid doesn't schedule or discover runs. Your application keeps the `RunId`s it needs: for example in a jobs table, written when a run starts or pauses.
+
+```java
+RunResult<String> result = agent.run(input);
+jobs.save(result.run(), statusOf(result));
+```
+
+`RunId` is a record around a string, so it stores easily: `runId.value()` and `new RunId(value)`.
+
+## Changed agents
+
+The journal stores a fingerprint of the agent's instructions, tools and output schema. Resuming with a different definition throws `ChangedAgentException`, because the old conversation may no longer make sense. If the change is safe, allow it:
+
+```java
+agent.resume(runId, List.of(), RunOptions.defaults().allowingChangedAgent());
+```
+
+The rest of the run then uses the new definition.
+
+## How it is tested
+
+The crash tests in `RunStoreContract` stop a run before and after every journal write, at every point, and resume it. They check that:
+
+- every run completes;
+- no `SIDE_EFFECT` tool runs twice;
+- an `IDEMPOTENT` tool always gets the same idempotency key;
+- a person is asked whenever a side effect's outcome is unknown.
+
+Every store, including the in-memory and PostgreSQL stores, must pass them. See [Contract tests](/developer/contract-tests).
+
+## Data and retention
+
+A journal contains prompts, answers and tool data. Your application decides who can read the store, whether to encrypt it, and when to delete journals of finished runs. A journal can be deleted once a run ends; keep its [run record](/tutorials/run-records) if you need the evidence.

@@ -1,0 +1,75 @@
+---
+title: "Results and errors"
+description: "How a run can end, what each result holds, and every exception LangBraid throws."
+icon: "triangle-exclamation"
+---
+
+## RunResult
+
+`run` and `resume` return a sealed `RunResult<T>`. Every result has the run's ID and its token usage so far.
+
+| Result | Fields | Means |
+| --- | --- | --- |
+| `Completed<T>` | `run`, `output`, `usage` | The agent answered. `output` is a `String` or your record. |
+| `AwaitingDecision<T>` | `run`, `pending`, `usage` | Paused until a person decides each `PendingDecision` |
+| `LimitReached<T>` | `run`, `limit`, `usage` | Stopped at a limit: `MODEL_CALLS`, `TOKENS`, `DURATION` or `DEPTH` |
+| `Cancelled<T>` | `run`, `usage` | Cancelled through `Cancellation` |
+
+Handle every case with a `switch`; the compiler checks none is missed:
+
+```java
+switch (agent.run(input)) {
+    case RunResult.Completed<Answer> done -> show(done.output());
+    case RunResult.AwaitingDecision<Answer> waiting -> askPeople(waiting.run(), waiting.pending());
+    case RunResult.LimitReached<Answer> limited -> log.warn("Stopped at {}", limited.limit());
+    case RunResult.Cancelled<Answer> cancelled -> log.info("Cancelled {}", cancelled.run());
+}
+```
+
+## Exceptions
+
+```mermaid
+flowchart TD
+    RE[RuntimeException] --> AE[AgentException]
+    AE --> IRE[IncompleteRunException]
+    AE --> IOE[InvalidOutputException]
+    RE --> ISE[IllegalStateException] --> CAE[ChangedAgentException]
+    RE --> CE[ConflictException]
+    RE --> RSE[RunStoreException]
+    RE --> FTE[FatalToolException]
+    E[Exception] --> ME[ModelException]
+```
+
+| Exception | Thrown when | Useful methods |
+| --- | --- | --- |
+| `AgentException` | A run failed: a model error after every retry, a `FatalToolException`, or an interceptor that threw | `run()` |
+| `IncompleteRunException` | `call` returned without an answer | `result()`: the `RunResult` |
+| `InvalidOutputException` | The answer was still the wrong type after every repair | `rawOutput()` |
+| `ChangedAgentException` | `resume` found the agent had changed | |
+| `ConflictException` | Another process wrote to the same run | |
+| `RunStoreException` | The store failed | `getCause()` |
+| `ModelException` | Thrown by a `ChatModel`. LangBraid retries it if `retryable()`. | `retryable()` |
+| `FatalToolException` | Thrown by a tool to stop the whole run, instead of reporting the error to the model | |
+
+A failed run is recorded before the exception is thrown, so its [run record](/tutorials/run-records) shows what happened.
+
+## Errors the model sees
+
+Some problems are reported to the model as an error tool result, so it can correct itself, rather than failing the run:
+
+| Problem | Text from `Prompts` |
+| --- | --- |
+| The model called a tool that doesn't exist | `unknownTool` |
+| The arguments don't match the tool's schema | `invalidArguments` |
+| The tool threw an exception | `toolFailed`: the exception's message |
+| The tool returned `ToolOutput.error(...)` | The tool's own text |
+| A person rejected the call | `toolRejected` |
+| A side effect's outcome was unknown and a person chose not to repeat it | `toolNotRepeated` |
+| The answer didn't match the output type | `invalidOutput`, as a new user message |
+| A model without structured output answered in text instead of calling the answer tool | `outputToolNotCalled` |
+| The answer tool was called together with other tools | `outputToolNotAlone` |
+| An agent called as a tool stopped without an answer | `agentStopped` |
+
+<Warning>
+  `toolFailed` sends the exception's message to the model. Don't put secrets in tool exception messages, or replace `toolFailed` in your [prompts](/tutorials/prompts).
+</Warning>

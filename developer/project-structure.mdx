@@ -1,0 +1,79 @@
+---
+title: "Project structure"
+description: "The repository's modules, packages and files, and the conventions they follow."
+icon: "folder-tree"
+---
+
+## Repository
+
+```text
+langbraid/
+├── pom.xml                  Parent POM: versions, plugins, release profile
+├── langbraid-bom/           Bill of materials (no parent)
+├── langbraid-core/          Agents, loop, tools, journal, records
+├── langbraid-test/          Scripted model, record and replay, contract tests
+├── langbraid-anthropic/     Claude
+├── langbraid-openai/        OpenAI
+├── langbraid-gemini/        Gemini
+├── langbraid-ollama/        Ollama
+├── langbraid-huggingface/   Hugging Face
+├── langbraid-postgres/      PostgreSQL run store
+├── langbraid-otel/          OpenTelemetry observer
+├── examples/                Runnable examples, never published
+├── spec/                    JSON Schemas and example files for the formats
+├── docs/                    Design documents and guides
+└── .github/workflows/       CI and release
+```
+
+## Module dependencies
+
+```mermaid
+flowchart BT
+    core[langbraid-core]
+    test[langbraid-test] --> core
+    anthropic[langbraid-anthropic] --> core
+    openai[langbraid-openai] --> core
+    gemini[langbraid-gemini] --> core
+    ollama[langbraid-ollama] --> core
+    hf[langbraid-huggingface] --> core
+    pg[langbraid-postgres] --> core
+    otel[langbraid-otel] --> core
+    examples --> anthropic & openai & gemini & ollama & hf & pg & otel
+```
+
+Provider, store and telemetry modules depend only on `langbraid-core`, and on `langbraid-test` for their tests. They never depend on each other.
+
+## Packages
+
+Each module has one root package, `uk.appsthatmatter.langbraid.<module>`, which is also its automatic Java module name.
+
+| Module | Root package | Public classes |
+| --- | --- | --- |
+| `langbraid-core` | `…langbraid.core` | Subpackages by topic: `agent`, `tool`, `model`, `run`, … |
+| `langbraid-anthropic` | `…langbraid.anthropic` | `ClaudeModel` |
+| `langbraid-openai` | `…langbraid.openai` | `OpenAiModel` |
+| `langbraid-gemini` | `…langbraid.gemini` | `GeminiModel` |
+| `langbraid-ollama` | `…langbraid.ollama` | `OllamaModel` |
+| `langbraid-huggingface` | `…langbraid.huggingface` | `HuggingFaceModel` |
+| `langbraid-postgres` | `…langbraid.postgres` | `PostgresRunStore` |
+| `langbraid-otel` | `…langbraid.otel` | `OpenTelemetryObserver` |
+| `langbraid-test` | `…langbraid.test` | `ScriptedModel`, `ScriptedReply`, and `contract`, `http` and `replay` subpackages |
+
+Implementation classes live in packages named `internal`. They aren't public API and can change in any release. Only each module's root package has a `package-info.java`.
+
+## Tests
+
+| Kind | Where |
+| --- | --- |
+| Unit tests | `src/test/java` of each module |
+| Provider contract tests | `*ContractTest` in each provider module, with cassettes in `src/test/resources/cassettes` |
+| Agent behaviour tests | `langbraid-test/src/test/java`, using `ScriptedModel` |
+| Architecture tests | `langbraid-core`'s `ArchitectureTest`: no package cycles, no internal or JSON library types in public signatures |
+| Format tests | `langbraid-core`'s `SpecExamplesTest`, against the schemas in `spec/` |
+| Crash tests | `RunStoreContract`, run for each store |
+
+## Build files
+
+- The parent POM pins every dependency and plugin version, including one Jackson 2 version for every module, because the provider SDKs ask for different ones.
+- `langbraid-core`'s POM bans every dependency except SLF4J and Jackson.
+- Jars are reproducible: the same source builds the same bytes.

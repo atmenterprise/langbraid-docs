@@ -2,72 +2,178 @@
   "$schema": "https://mintlify.com/docs.json",
   "theme": "mint",
   "version": 2,
-  "name": "Mintlify Starter Kit",
+  "name": "LangBraid",
+  "description": "Agents in Java that pause, resume and explain themselves.",
   "colors": {
-    "primary": "#16A34A",
-    "light": "#07C983",
-    "dark": "#15803D"
+    "primary": "#C2410C",
+    "light": "#FFC128",
+    "dark": "#9A3412"
   },
-  "favicon": "/favicon.svg",
-  "navigation": {
-    "pages": [
+  "favicon": "/favicon.png",
+  "logo": {
+    "light": "/logo/light.svg",
+    "dark": "/logo/dark.svg",
+    "href": "/"
+  },
+  "navbar": {
+    "links": [
       {
-        "group": "Getting Started",
-        "pages": [
-          "index",
-          "quickstart"
+        "label": "Examples",
+        "href": "https://github.com/atmenterprise/langbraid/tree/main/examples"
+      }
+    ],
+    "primary": {
+      "type": "github",
+      "href": "https://github.com/atmenterprise/langbraid"
+    }
+  },
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Guides",
+        "icon": "book-open",
+        "groups": [
+          {
+            "group": "Get started",
+            "pages": ["index", "why-langbraid", "quickstart", "installation", "concepts"]
+          },
+          {
+            "group": "Tutorials",
+            "pages": [
+              "tutorials/agents",
+              "tutorials/tools",
+              "tutorials/structured-output",
+              "tutorials/streaming",
+              "tutorials/approvals",
+              "tutorials/durable-runs",
+              "tutorials/multi-agent",
+              "tutorials/limits-retries-cancellation",
+              "tutorials/interceptors",
+              "tutorials/prompts",
+              "tutorials/run-records",
+              "tutorials/observability",
+              "tutorials/testing",
+              "tutorials/security"
+            ]
+          },
+          {
+            "group": "Examples",
+            "pages": ["examples/runnable-examples", "examples/recipes"]
+          }
+        ]
+      },
+      {
+        "tab": "Integrations",
+        "icon": "plug",
+        "groups": [
+          {
+            "group": "Model providers",
+            "pages": [
+              "integrations/models/overview",
+              "integrations/models/claude",
+              "integrations/models/openai",
+              "integrations/models/gemini",
+              "integrations/models/ollama",
+              "integrations/models/huggingface"
+            ]
+          },
+          {
+            "group": "Run stores",
+            "pages": ["integrations/stores/in-memory", "integrations/stores/postgres"]
+          },
+          {
+            "group": "Observability",
+            "pages": ["integrations/observability/opentelemetry"]
+          }
+        ]
+      },
+      {
+        "tab": "Developer guide",
+        "icon": "code",
+        "groups": [
+          {
+            "group": "Architecture",
+            "pages": [
+              "developer/architecture",
+              "developer/agent-loop",
+              "developer/journal-and-resume",
+              "developer/messages-and-provider-data"
+            ]
+          },
+          {
+            "group": "Extending LangBraid",
+            "pages": [
+              "developer/extension-points",
+              "developer/custom-model-provider",
+              "developer/custom-run-store",
+              "developer/custom-observer",
+              "developer/contract-tests"
+            ]
+          },
+          {
+            "group": "Contributing",
+            "pages": [
+              "developer/building-from-source",
+              "developer/project-structure",
+              "developer/contributing",
+              "developer/releasing"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "Reference",
+        "icon": "list",
+        "groups": [
+          {
+            "group": "API",
+            "pages": [
+              "reference/modules",
+              "reference/agent-builder",
+              "reference/run-events",
+              "reference/results-and-errors",
+              "reference/configuration"
+            ]
+          },
+          {
+            "group": "Formats",
+            "pages": ["reference/run-record-format"]
+          },
+          {
+            "group": "Project",
+            "pages": [
+              "reference/stability",
+              "reference/roadmap",
+              "reference/release-notes",
+              "reference/faq",
+              "reference/glossary"
+            ]
+          }
         ]
       }
     ],
     "global": {
       "anchors": [
         {
-          "anchor": "Documentation",
-          "href": "https://mintlify.com/docs",
-          "icon": "book-open-cover"
+          "anchor": "GitHub",
+          "icon": "github",
+          "href": "https://github.com/atmenterprise/langbraid"
         },
         {
-          "anchor": "Blog",
-          "href": "https://mintlify.com/blog",
-          "icon": "newspaper"
+          "anchor": "Report an issue",
+          "icon": "bug",
+          "href": "https://github.com/atmenterprise/langbraid/issues"
         }
       ]
     }
   },
-  "logo": {
-    "light": "/logo/light.svg",
-    "dark": "/logo/dark.svg"
-  },
-  "navbar": {
-    "links": [
-      {
-        "label": "Support",
-        "href": "mailto:support@mintlify.com"
-      }
-    ],
-    "primary": {
-      "type": "button",
-      "label": "Dashboard",
-      "href": "https://app.mintlify.com"
-    }
-  },
   "contextual": {
-    "options": [
-      "copy",
-      "view",
-      "chatgpt",
-      "claude",
-      "perplexity",
-      "mcp",
-      "cursor",
-      "vscode"
-    ]
+    "options": ["copy", "view", "chatgpt", "claude", "perplexity", "mcp", "cursor", "vscode"]
   },
   "footer": {
     "socials": {
-      "x": "https://x.com/mintlify",
-      "github": "https://github.com/mintlify",
-      "linkedin": "https://linkedin.com/company/mintlify"
+      "github": "https://github.com/atmenterprise/langbraid",
+      "website": "https://www.appsthatmatter.uk"
     }
   }
 }

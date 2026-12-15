@@ -1,0 +1,103 @@
+---
+title: "Model providers"
+description: "Choose and configure a model provider. Every provider works the same way, and keeps its own features."
+sidebarTitle: "Overview"
+icon: "plug"
+---
+
+Each provider is its own module, so your application only depends on the SDKs it uses. All of them implement `ChatModel`, pass the same [contract tests](/developer/contract-tests), and can be swapped by changing one line.
+
+| Provider | Module | Class | Credentials | Calls through |
+| --- | --- | --- | --- | --- |
+| [Claude](/integrations/models/claude) | `langbraid-anthropic` | `ClaudeModel` | `ANTHROPIC_API_KEY`, or `ant auth login` | Official Anthropic Java SDK |
+| [OpenAI](/integrations/models/openai) | `langbraid-openai` | `OpenAiModel` | `OPENAI_API_KEY` | Official OpenAI Java SDK, Responses API |
+| [Gemini](/integrations/models/gemini) | `langbraid-gemini` | `GeminiModel` | `GEMINI_API_KEY`, or Vertex AI settings | Official Google Gen AI Java SDK |
+| [Ollama](/integrations/models/ollama) | `langbraid-ollama` | `OllamaModel` | None | Ollama's HTTP API |
+| [Hugging Face](/integrations/models/huggingface) | `langbraid-huggingface` | `HuggingFaceModel` | `HF_TOKEN` | The router's OpenAI-compatible API |
+
+## Feature support
+
+| Feature | Claude | OpenAI | Gemini | Ollama | Hugging Face |
+| --- | --- | --- | --- | --- | --- |
+| Streaming text | Yes | Yes | Yes | Yes | Yes |
+| Tools | Yes | Yes | Yes | Yes | Depends on model and provider |
+| Native structured output | Yes | Yes | Yes | Yes | Depends on model and provider |
+| Streamed reasoning | Summaries | Summaries | Thought summaries | When `thinking` is on | When the provider sends it |
+| Reasoning carried between calls | Signed, sent back | Encrypted, sent back | Thought signatures, sent back | No | No |
+| Effort or thinking level | `effort` | `effort` | `thinkingLevel` | `thinking` on or off | No |
+| Runs locally | No | No | No | Yes | No |
+
+## What is the same everywhere
+
+<AccordionGroup>
+  <Accordion title="One attempt per call" icon="repeat">
+    SDK retries are turned off. LangBraid retries temporary failures itself, under the agent's [retry policy](/tutorials/limits-retries-cancellation#retries), and records every attempt.
+  </Accordion>
+  <Accordion title="Errors say whether to retry" icon="triangle-exclamation">
+    `ModelException.retryable()` is true for rate limits, server errors, timeouts and streams that end early, and false for bad requests and rejected credentials.
+  </Accordion>
+  <Accordion title="Streams can be interrupted" icon="hand">
+    Cancelling a run stops a model call within moments, even while the provider is still sending.
+  </Accordion>
+  <Accordion title="Provider content is kept" icon="box-archive">
+    Reasoning signatures and similar data are stored with the message, and sent back unchanged to the provider that produced them. Another provider never receives them.
+  </Accordion>
+  <Accordion title="Capabilities are reported, never faked" icon="circle-check">
+    `model.info()` says whether a model supports tools and structured output. An agent with tools fails when it is built if the model has none. Without structured output, typed answers are asked for through a tool call instead.
+  </Accordion>
+  <Accordion title="Stop reasons are truthful" icon="flag-checkered">
+    A response cut off by the output limit is reported as `MAX_TOKENS`, and a refusal as `REFUSED`, even when the provider reports something else.
+  </Accordion>
+</AccordionGroup>
+
+## Switch providers
+
+Only the model changes:
+
+<CodeGroup>
+```java Claude
+ChatModel model = ClaudeModel.builder("claude-opus-5-5").build();
+```
+
+```java OpenAI
+ChatModel model = OpenAiModel.builder("gpt-5.2").build();
+```
+
+```java Gemini
+ChatModel model = GeminiModel.builder("gemini-3-flash-preview").build();
+```
+
+```java Ollama
+ChatModel model = OllamaModel.builder("qwen3:1.7b").build();
+```
+
+```java Hugging Face
+ChatModel model = HuggingFaceModel.builder("openai/gpt-oss-120b").build();
+```
+</CodeGroup>
+
+Agents won't behave identically on every model: small local models in particular call tools less reliably. Test with the model you will deploy.
+
+## Use several providers in one application
+
+Agents are independent, so each can use a different model. See [Multi-agent systems](/tutorials/multi-agent):
+
+```java
+Agent<String> researcher = Agent.builder("researcher")
+        .model(OllamaModel.builder("qwen3:1.7b").build())
+        .tools(search)
+        .build();
+
+Agent<String> writer = Agent.builder("writer")
+        .model(ClaudeModel.builder("claude-opus-5-5").build())
+        .tools(researcher.asTool("Research a topic"))
+        .build();
+```
+
+## Another provider
+
+Any API can be added by implementing `ChatModel`. See [Custom model providers](/developer/custom-model-provider).
+
+<Note>
+  Model names in these pages are examples. Check each provider's documentation for the models available to your account.
+</Note>

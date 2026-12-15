@@ -1,0 +1,184 @@
+---
+title: "Run records and debugging"
+description: "Export what a run did as versioned JSON, a readable timeline or a graph, and redact it for sharing."
+icon: "magnifying-glass"
+---
+
+Every run can be exported as a **run record**: what was sent to the model, which tools it could use, what each tool received and returned, who approved or rejected each call, and every retry and limit. Use it to debug an agent, to explain a decision later, or to build your own tools in any language.
+
+## Get a run's record
+
+```java
+RunResult<String> result = agent.run("What is the weather in Leeds?");
+RunRecord record = agent.runRecord(result.run());
+```
+
+You can get the record of any run in the agent's store, including paused and failed runs, and runs from other processes.
+
+## Read it as a timeline
+
+```java
+System.out.println(RunTimeline.render(record));
+```
+
+This is the timeline of the [quickstart](/quickstart) agent, run with a scripted model:
+
+```text Output
+Run bba86c3e-cf25-40de-8e79-14325d85b4f4 by forecaster: completed in 0.118s, 20 tokens in, 10 out
+
+#1 +0.051s model test/scripted: succeeded in 0.023s
+    sent       1 messages
+    stopped    tool_calls, 10 tokens in, 5 out
+    asked for  get_weather {"name":"Leeds"}
+
+#2 +0.081s tool get_weather: succeeded in 0.026s, after #1
+    arguments  {"name":"Leeds"}
+    result     Sunny and 21°C in Leeds
+
+#3 +0.116s model test/scripted: succeeded in 0.001s, after #2
+    sent       3 messages
+    stopped    complete, 10 tokens in, 5 out
+    said       It's sunny and 21°C in Leeds.
+
+Answer: It's sunny and 21°C in Leeds.
+```
+
+Each step shows when it started, how long it took, what caused it (`after #1`), the tokens used and the values involved. Long values are shortened. If the run was traced, the timeline also prints its OpenTelemetry trace IDs.
+
+## Run graph
+
+`RunGraph` shows what led to each call. A call can have several causes, such as the results of tools that ran in parallel.
+
+```java
+String mermaid = RunGraph.of(record).toMermaid();
+String json = RunGraph.of(record).toJson();
+```
+
+The quickstart run gives:
+
+```mermaid
+flowchart TD
+    n1(["scripted<br>succeeded"])
+    n2[["get_weather<br>succeeded"]]
+    n3(["scripted<br>succeeded"])
+    n1 --> n2
+    n2 --> n3
+    classDef problem stroke:#c62828,stroke-width:2px
+    classDef running stroke-dasharray:4 3
+```
+
+Model calls have rounded ends and tool calls are boxed. A step that didn't succeed is outlined in red, and a step that is still running has a dashed outline. In the JSON form, a tool call that ran a nested agent carries the nested run's ID as `childRunId`. Paste the Mermaid text into any Mermaid viewer, or into a Markdown file on GitHub.
+
+## Export JSON
+
+```java
+String json = record.toJson();
+RunRecord again = RunRecord.fromJson(json);
+```
+
+The JSON follows the published [run record format](/reference/run-record-format), with a JSON Schema, so tools in Python, Go, Rust or any other language can read it without Java. This is the start of the quickstart run's record:
+
+```json expandable
+{
+  "format": "langbraid.run-record",
+  "version": "0.1-draft",
+  "run": {
+    "id": "bba86c3e-cf25-40de-8e79-14325d85b4f4",
+    "agent": { "name": "forecaster", "fingerprint": "sha256:1e1bc323…" },
+    "status": "completed",
+    "startedAt": "2026-12-15T19:59:38.755985Z",
+    "endedAt": "2026-12-15T19:59:38.874758Z",
+    "output": { "state": "recorded", "value": "It's sunny and 21°C in Leeds." },
+    "usage": { "inputTokens": 20, "outputTokens": 10 }
+  },
+  "conversation": {
+    "instructions": { "state": "recorded", "value": "Use the tools. Answer in one sentence." },
+    "tools": [
+      {
+        "name": "get_weather",
+        "description": "Today's weather in a city.",
+        "effect": "read_only",
+        "inputSchema": {
+          "type": "object",
+          "properties": { "name": { "type": "string" } },
+          "required": ["name"],
+          "additionalProperties": false
+        }
+      }
+    ],
+    "messages": [
+      { "role": "user", "parts": [ { "type": "text", "text": { "state": "recorded", "value": "What is the weather in Leeds?" } } ] },
+      { "role": "assistant", "parts": [ { "type": "tool_call", "toolCallId": "call_1", "name": "get_weather", "arguments": { "state": "recorded", "value": { "name": "Leeds" } } } ] },
+      { "role": "tool", "parts": [ { "type": "tool_result", "toolCallId": "call_1", "isError": false, "content": { "state": "recorded", "value": "Sunny and 21°C in Leeds" } } ] },
+      { "role": "assistant", "parts": [ { "type": "text", "text": { "state": "recorded", "value": "It's sunny and 21°C in Leeds." } } ] }
+    ]
+  },
+  "operations": [
+    {
+      "id": "bba86c3e-…/1",
+      "type": "model_call",
+      "status": "succeeded",
+      "provider": "test",
+      "model": "scripted",
+      "request": { "messageCount": 1, "maxOutputTokens": 16000 },
+      "attempts": [ { "outcome": "succeeded" } ],
+      "stopReason": "tool_calls",
+      "usage": { "inputTokens": 10, "outputTokens": 5 }
+    },
+    {
+      "id": "bba86c3e-…/2",
+      "type": "tool_call",
+      "causedBy": ["bba86c3e-…/1"],
+      "status": "succeeded",
+      "tool": "get_weather",
+      "effect": "read_only",
+      "arguments": { "state": "recorded", "value": { "name": "Leeds" } },
+      "idempotencyKey": "bba86c3e-…/2",
+      "result": { "state": "recorded", "value": "Sunny and 21°C in Leeds" }
+    }
+  ]
+}
+```
+
+## Redact before sharing
+
+Records contain prompts and tool data. Redact fields when you export, for example before attaching a record to a support ticket. Redaction never changes the journal, so a redacted export doesn't affect resuming the run.
+
+```java
+Redaction redaction = (field, toolName) -> switch (field) {
+    case MESSAGE_TEXT, OUTPUT -> Optional.of("customer data");
+    case TOOL_ARGUMENTS, TOOL_RESULT ->
+            "lookup_customer".equals(toolName) ? Optional.of("customer data") : Optional.empty();
+    default -> Optional.empty();
+};
+
+RunRecord shareable = new RunRecordExporter(store).export(runId, redaction);
+```
+
+The fields you can redact are `INSTRUCTIONS`, `MESSAGE_TEXT`, `REASONING`, `TOOL_ARGUMENTS`, `TOOL_RESULT`, `OUTPUT`, `ERROR` and `DECISION_REASON`.
+
+A record says whether each value is `recorded`, `redacted` (with your reason) or `not_recorded`, so a reader never mistakes a redacted value for an empty one.
+
+## Diagnose a run
+
+| Question | Where to look |
+| --- | --- |
+| Why did the model call this tool? | The model call before it, and its request's messages |
+| What did the tool receive and return? | The tool call's `arguments` and `result` |
+| Who approved or rejected a call? | The call's decision: who, when and why |
+| Why did the run stop? | `run.status`, and the limit or error on the last operation |
+| Was a call retried? | The model call's `attempts` |
+| Did a tool's outcome go missing in a crash? | A tool call with status `interrupted` |
+| What did the model think? | `reasoning` parts. They are the model's own account, not verified evidence. |
+
+## Records and telemetry
+
+Run records and [telemetry](/tutorials/observability) answer different questions:
+
+| | Telemetry | Run record |
+| --- | --- | --- |
+| Question | Is the system healthy, fast and affordable? | Why did this run do that? |
+| Complete? | May be sampled or dropped | Never sampled |
+| Prompt content | Off by default | Included unless redacted |
+
+They share IDs: the record lists the run's trace IDs, so you can go from a slow trace to the record that explains it.

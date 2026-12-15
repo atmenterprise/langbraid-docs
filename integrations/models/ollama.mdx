@@ -1,0 +1,115 @@
+---
+title: "Ollama"
+description: "Run open models locally with Ollama, with native structured output and no extra dependencies."
+icon: "server"
+---
+
+`langbraid-ollama` calls [Ollama](https://ollama.com)'s native HTTP API with the JDK's HTTP client. It adds no dependencies, needs no API key, and keeps your data on your machine.
+
+## Install
+
+<CodeGroup>
+```xml Maven
+<dependency>
+    <groupId>uk.appsthatmatter.langbraid</groupId>
+    <artifactId>langbraid-ollama</artifactId>
+</dependency>
+```
+
+```kotlin Gradle
+implementation("uk.appsthatmatter.langbraid:langbraid-ollama")
+```
+</CodeGroup>
+
+## Set up Ollama
+
+Install Ollama, then pull a model that supports tools:
+
+```bash
+ollama pull qwen3:1.7b
+```
+
+## Create a model
+
+```java
+ChatModel model = OllamaModel.builder("qwen3:1.7b").build();
+```
+
+## Settings
+
+| Setting | Default | Notes |
+| --- | --- | --- |
+| `baseUrl` | `http://localhost:11434` | Where Ollama is running |
+| `contextSize` | 8,192 tokens | Ollama's own default is small enough to cut off an agent's conversation without warning |
+| `thinking` | The model's own | Whether the model reasons before answering, for models that can |
+| `temperature` | The model's own | |
+| `seed` | None | With a temperature of 0, makes answers repeatable |
+| `httpClient` | A new `HttpClient` | Your own `java.net.http.HttpClient` |
+
+## Why the native API
+
+LangBraid uses Ollama's native API, not its [OpenAI-compatible one](https://docs.ollama.com/api/openai-compatibility), because the compatible API can't set the context size or `tool_choice`.
+
+## Examples
+
+### Structured output
+
+Ollama's `format` field makes the model's answer follow the record's JSON Schema. This is `OllamaStructuredOutputExample`:
+
+```java
+record Airport(
+        @Description("The airport's IATA code") String code,
+        String city,
+        int runways) {}
+
+Agent<Airport> agent = Agent.builder("airports")
+        .model(OllamaModel.builder("qwen3:1.7b").build())
+        .instructions("Answer from general knowledge.")
+        .output(Airport.class)
+        .build();
+
+RunResult<Airport> result = agent.run("Describe Leeds Bradford Airport.");
+if (result instanceof RunResult.Completed<Airport> done) {
+    System.out.println(done.output());
+}
+```
+
+### Thinking
+
+```java
+ChatModel model = OllamaModel.builder("qwen3:1.7b").thinking(true).build();
+```
+
+The model's thinking streams as `ReasoningDelta` events.
+
+### Repeatable answers
+
+```java
+ChatModel model = OllamaModel.builder("qwen3:1.7b")
+        .temperature(0)
+        .seed(42)
+        .build();
+```
+
+### Ollama on another machine
+
+```java
+ChatModel model = OllamaModel.builder("qwen3:14b")
+        .baseUrl(URI.create("http://gpu-box.internal:11434"))
+        .contextSize(32_768)
+        .build();
+```
+
+## Tips for small models
+
+Small local models call tools less reliably than large hosted ones. In tests with `qwen3:1.7b`, these helped most:
+
+- **Tool errors that say what to do next.** "Unknown warehouse ID. Get the ID from find_warehouse, then try again." works much better than "Not found".
+- **Short, direct instructions**, such as "Use the tools to find the answer. Never guess."
+- **Few tools**, with names and descriptions that make the order of calls obvious.
+- **Enough context.** Raise `contextSize` for long conversations or large tool results.
+
+## Notes
+
+- The examples read `OLLAMA_URL` to find Ollama. `OllamaModel` itself uses only `baseUrl`.
+- Run `OllamaStructuredOutputExample` and `StreamingExample` with `ollama` to try it. See [Runnable examples](/examples/runnable-examples).

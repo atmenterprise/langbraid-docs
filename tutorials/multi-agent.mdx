@@ -1,0 +1,76 @@
+---
+title: "Multi-agent systems"
+description: "Use one agent as a tool of another, to split work between specialised agents."
+icon: "diagram-project"
+---
+
+An agent can call other agents as tools. Each agent keeps its own instructions, tools and model, so you can split a task between specialists: a researcher that only reads, a writer that only writes.
+
+## Use an agent as a tool
+
+`asTool(description)` turns an agent into a tool. The tool has the agent's name and takes one text input.
+
+```java
+Tool search = Tools.of("search_docs", "Search the local documents.",
+        Query.class, ToolEffect.READ_ONLY, (in, ctx) -> docs.search(in.text()));
+
+Agent<String> researcher = Agent.builder("researcher")
+        .model(fastModel)
+        .instructions("Answer only from the documents you find. Cite the titles.")
+        .tools(search)
+        .build();
+
+Tool save = Tools.of("save_note", "Save a note.", Note.class, ToolEffect.IDEMPOTENT,
+        (in, ctx) -> notes.save(ctx.idempotencyKey(), in.title(), in.body()));
+
+Agent<String> writer = Agent.builder("writer")
+        .model(strongModel)
+        .instructions("Research the topic with researcher, then write and save a short note.")
+        .tools(researcher.asTool("Research a topic in the documents"), save)
+        .requireApproval("save_note")
+        .store(store)
+        .build();
+```
+
+```mermaid
+flowchart LR
+    U[User] --> W[writer agent]
+    W -- "researcher (tool)" --> R[researcher agent]
+    R -- search_docs --> D[(Documents)]
+    W -- "save_note (needs approval)" --> N[(Notes)]
+```
+
+Different agents can use different models: a cheap, fast model for research and a stronger one for writing, or a local Ollama model for private data.
+
+## How nested runs behave
+
+- **Runs.** The nested agent's run is stored in the calling agent's store, and reported to the calling agent's observer.
+- **Limits.** Nested agents count towards the caller's limits. `Limits.maxDepth` (3 by default) caps how many levels of agents can be nested.
+- **Events.** The nested agent's events stream into the caller's callback, under the nested run's ID. Their `parentCallId()` is the tool call that started it. See [Streaming](/tutorials/streaming#nested-agents).
+- **Telemetry.** The nested agent's span is a child of the tool call that started it.
+- **Run records.** The tool call in the caller's record points to the nested run. The [run graph](/tutorials/run-records#run-graph) shows it as a child.
+- **Failures.** If the nested agent stops without an answer, the caller's model is told why, with the text from `Prompts.agentStopped`.
+
+## Limitations in v0.1.0
+
+<Warning>
+  An agent used as a tool can't require approval for its own tools: `asTool` throws `IllegalStateException`. Put approvals on the outer agent's tools. Nested runs that can pause are planned for v0.2.0.
+</Warning>
+
+## Patterns
+
+<AccordionGroup>
+  <Accordion title="Specialist and coordinator">
+    One coordinator agent has several specialist agents as tools, such as `billing`, `shipping` and `returns`, and decides which to ask. Give each specialist a description that says exactly what it can answer.
+  </Accordion>
+  <Accordion title="Reviewer">
+    A writer agent calls a reviewer agent with its draft, and revises it using the review. Use a different model for the reviewer for a second opinion.
+  </Accordion>
+  <Accordion title="Private data on a local model">
+    The outer agent runs on a hosted model, and a nested agent that reads private documents runs on Ollama. Only the nested agent's answer reaches the hosted model.
+  </Accordion>
+</AccordionGroup>
+
+## Explicit graphs
+
+v0.1.0 combines agents only by calling them as tools. A graph API, for steps and routes declared in advance, validated and drawn before they run, is planned for v0.2.0. See the [roadmap](/reference/roadmap).

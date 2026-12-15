@@ -1,0 +1,46 @@
+---
+title: "Release notes"
+description: "What changed in each LangBraid version."
+icon: "clock-rotate-left"
+rss: true
+---
+
+<Update label="0.1.0" description="Unreleased" tags={["Snapshot"]}>
+  The first version. It isn't on Maven Central yet: [build it from source](/installation#use-a-snapshot-build) to try it.
+
+  ## Agents
+
+  - `Agent` with a builder: model, instructions, tools, typed output, limits, retries, interceptors and prompts.
+  - Tools from Java records, with JSON Schemas made from them, and `READ_ONLY`, `IDEMPOTENT` and `SIDE_EFFECT` effects.
+  - Typed answers as records, with native structured output or an answer tool, and automatic repair.
+  - Parallel tool calls on virtual threads.
+  - Agents as tools, with a depth limit.
+  - Streaming events, with JSON output.
+
+  ## Durable runs
+
+  - Append-only journal, in memory or in PostgreSQL.
+  - Approval before chosen tools, with approve, reject and replace-arguments decisions.
+  - Resume after a crash, in another process, without repeating finished work or silently repeating side effects.
+  - Conflict detection when two processes resume one run.
+
+  ## Observability
+
+  - Run records with redaction, a text timeline and a Mermaid or JSON run graph.
+  - OpenTelemetry traces and metrics following the GenAI semantic conventions.
+  - JSON Schemas for run records, events and run graphs.
+
+  ## Providers
+
+  - Claude, OpenAI, Gemini, Ollama and Hugging Face, each passing the shared contract tests.
+
+  ## Testing
+
+  - `ScriptedModel`, `RecordingModel`, `ReplayModel`, and contract tests for model providers and run stores.
+
+  ## Known limitations
+
+  - The Claude, OpenAI, Gemini and Hugging Face contract tests replay responses written from each API's documentation. They will be recorded against the live services before release.
+  - An agent that requires approval can't be used as a tool.
+  - Conversations aren't compacted: long runs are bounded by the model's context window and the run's limits.
+</Update>

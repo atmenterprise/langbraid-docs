@@ -1,0 +1,114 @@
+---
+title: "Structured output"
+description: "Get a typed Java record back from an agent, checked against its JSON Schema."
+icon: "brackets-curly"
+---
+
+An agent can answer with a Java record instead of text. LangBraid makes a JSON Schema from the record, asks the model for an answer that follows it, checks the answer and returns the record.
+
+## Ask for a record
+
+```java
+record Airport(
+        @Description("The airport's IATA code") String code,
+        String city,
+        int runways) {}
+
+Agent<Airport> agent = Agent.builder("airports")
+        .model(model)
+        .instructions("Answer from general knowledge.")
+        .output(Airport.class)
+        .build();
+
+Airport airport = agent.call("Describe Leeds Bradford Airport.");
+```
+
+Calling `.output(...)` changes the agent's type from `Agent<String>` to `Agent<Airport>`, so `call` returns an `Airport` and `run` returns a `RunResult<Airport>`.
+
+The record can use the same types as [tool inputs](/tutorials/tools#supported-field-types): strings, numbers, booleans, enums, nested records, lists and `Optional` components.
+
+## How the model is asked
+
+| Model supports structured output | How LangBraid asks |
+| --- | --- |
+| Yes | The provider's native structured output, with the schema |
+| No | A tool call whose input is the schema. The agent then needs a model with tools. |
+
+You don't choose: LangBraid reads `model.info()`. Every built-in provider reports structured output, except Hugging Face models where you turn it off.
+
+| Provider | Native mechanism |
+| --- | --- |
+| Claude | Structured output in the Messages API |
+| OpenAI | `text.format` with a JSON Schema |
+| Gemini | `responseJsonSchema` |
+| Ollama | The `format` field |
+| Hugging Face | `response_format` with a JSON Schema |
+
+## When the answer is wrong
+
+If the answer doesn't match the schema, LangBraid tells the model what was wrong and asks once more. The text of that request comes from [`Prompts`](/tutorials/prompts). If the second answer is still wrong, the run fails with `InvalidOutputException`, which includes the model's raw answer.
+
+```java
+try {
+    Airport airport = agent.call("Describe Leeds Bradford Airport.");
+} catch (InvalidOutputException e) {
+    log.warn("Unusable answer: {}", e.rawOutput());
+}
+```
+
+Change the number of repair attempts with `.maxOutputRepairs(n)`. Zero means no second chance.
+
+## Streaming typed answers
+
+A typed answer is streamed as JSON text, in `TextDelta` events. Only the returned record is checked. If no one may see the answer before it is checked, build the agent with `.holdTextUntilChecked()`: text is then streamed only after the checks pass.
+
+## Examples per provider
+
+<CodeGroup>
+```java Ollama
+Agent<Airport> agent = Agent.builder("airports")
+        .model(OllamaModel.builder("qwen3:1.7b").build())
+        .output(Airport.class)
+        .build();
+```
+
+```java Claude
+Agent<Airport> agent = Agent.builder("airports")
+        .model(ClaudeModel.builder("claude-opus-5-5").build())
+        .output(Airport.class)
+        .build();
+```
+
+```java OpenAI
+Agent<Airport> agent = Agent.builder("airports")
+        .model(OpenAiModel.builder("gpt-5.2").build())
+        .output(Airport.class)
+        .build();
+```
+
+```java Gemini
+Agent<Airport> agent = Agent.builder("airports")
+        .model(GeminiModel.builder("gemini-3-flash-preview").build())
+        .output(Airport.class)
+        .build();
+```
+
+```java Hugging Face
+// If the provider can't do structured output, turn it off:
+// LangBraid then asks through a tool call instead.
+Agent<Airport> agent = Agent.builder("airports")
+        .model(HuggingFaceModel.builder("openai/gpt-oss-120b")
+                .structuredOutput(false)
+                .build())
+        .output(Airport.class)
+        .build();
+```
+</CodeGroup>
+
+The runnable `OllamaStructuredOutputExample` shows this with a local model. See [Runnable examples](/examples/runnable-examples).
+
+## Tips
+
+- Use `@Description` on fields whose meaning isn't obvious from the name, such as units and formats.
+- Prefer enums to free text for fields with a fixed set of values.
+- Use `Optional` for fields the model may not know, so it doesn't have to invent them.

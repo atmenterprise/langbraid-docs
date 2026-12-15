@@ -1,0 +1,78 @@
+---
+title: "Messages and provider data"
+description: "How LangBraid represents a conversation, and how it keeps each provider's own content without leaking it to others."
+icon: "comments"
+---
+
+LangBraid has one message model for every provider. Provider modules translate it to and from each API.
+
+## Messages and parts
+
+```java
+public record Message(Role role, List<Part> parts) {
+    public enum Role { USER, ASSISTANT, TOOL }
+}
+```
+
+| Part | Contents | Produced by |
+| --- | --- | --- |
+| `Part.Text` | Text | The user or the model |
+| `Part.Reasoning` | The model's account of its reasoning | The model |
+| `Part.ToolCall` | A tool call: ID, tool name and arguments as JSON | The model |
+| `Part.ToolResult` | A tool's result: call ID, tool name, content and an error flag | LangBraid |
+| `Part.Opaque` | Content only its provider understands | The model |
+
+`Message.user(text)`, `message.text()` and `message.toolCalls()` are shortcuts for common cases.
+
+Instructions aren't a message: they are a separate field of `ChatRequest`, sent the way each provider expects.
+
+## Provider data
+
+Some providers return content that must be sent back unchanged on later calls: Claude's reasoning signatures, OpenAI's encrypted reasoning, Gemini's thought signatures. Any part a model produces can carry it:
+
+```java
+public record ProviderData(String provider, String json) {}
+```
+
+The rules:
+
+1. A provider module stores whatever it needs to send back in `ProviderData`, under its own provider name.
+2. LangBraid stores it with the message in the journal, unchanged.
+3. On later calls, the provider sends back its own `ProviderData` unchanged.
+4. It ignores `ProviderData` from any other provider. Text and tool calls from other providers are sent as ordinary content; their reasoning is left out.
+
+This is what lets a run switch provider, for example when a run that started on one model is resumed with another: each provider only ever sees content it can read.
+
+`Part.Opaque` holds output that has no LangBraid equivalent, such as a provider's server-side tool output. It is kept and returned to its provider, and skipped by others.
+
+## Streaming deltas
+
+While a model writes, the provider passes `ChatDelta` values to the loop:
+
+```java
+public interface ChatDelta {
+    record Text(String text) implements ChatDelta {}
+    record Reasoning(String text) implements ChatDelta {}
+}
+```
+
+The final message's text must equal the streamed text. The loop turns deltas into `TextDelta` and `ReasoningDelta` events.
+
+## Responses
+
+```java
+public record ChatResponse(Message message, StopReason stopReason, Usage usage, String model) {}
+```
+
+`model` is the model that actually answered, which can differ from the one requested, for example when Claude's refusal fallback answers.
+
+| Stop reason | Meaning |
+| --- | --- |
+| `COMPLETE` | The model finished its answer |
+| `TOOL_CALLS` | The model asked for tools, and every call is complete |
+| `MAX_TOKENS` | The answer was cut off by the output limit |
+| `REFUSED` | The model declined |
+
+## Why conversations are append-only
+
+Providers that sign their reasoning can reject it if anything before it changed. LangBraid therefore never edits instructions, tools or earlier messages during a run. Repairs and reminders are new messages at the end. Any future context compaction must start a new conversation or drop the old reasoning.

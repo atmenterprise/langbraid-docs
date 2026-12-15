@@ -1,0 +1,70 @@
+---
+title: "Building from source"
+description: "Clone, build and test LangBraid, run the examples, and record provider tests."
+icon: "hammer"
+---
+
+## Requirements
+
+- Java 21 or later. CI builds on Java 21 and 25.
+- Maven 3.9 or later.
+- Docker, for the PostgreSQL tests. They are skipped without it.
+
+## Build and test
+
+```bash
+git clone https://github.com/atmenterprise/langbraid.git
+cd langbraid
+mvn install
+```
+
+This builds every module and runs every test, including the provider contract tests, which replay recorded traffic and need no network or API keys.
+
+| Command | Does |
+| --- | --- |
+| `mvn install -DskipTests` | Builds and installs `0.1.0-SNAPSHOT` into your local repository, fast |
+| `mvn -pl langbraid-core test` | Tests one module |
+| `mvn -pl langbraid-core test -Dtest=ArchitectureTest` | Runs one test class |
+| `mvn verify` | What CI runs |
+| `mvn -P release verify -DskipTests -Dgpg.skip` | Builds the release artifacts (sources and Javadoc) without signing |
+
+## Compiler settings
+
+The build compiles with `-Xlint:all -Werror`: every warning fails the build. Fix warnings rather than suppressing them; when a suppression is unavoidable, put it on the smallest scope and say why.
+
+## Run the examples
+
+```bash
+mvn -q install -DskipTests
+mvn -q -pl examples exec:java \
+  -Dexec.mainClass=uk.appsthatmatter.langbraid.examples.streaming.StreamingExample \
+  -Dexec.args="ollama qwen3:1.7b"
+```
+
+See [Runnable examples](/examples/runnable-examples) for every example and provider.
+
+## Record provider tests
+
+Provider contract tests replay cassettes. To record them against the real service, set the provider's credentials and run:
+
+```bash
+mvn -pl langbraid-openai test -Dlangbraid.cassettes=record
+```
+
+| Module | Credentials |
+| --- | --- |
+| `langbraid-anthropic` | `ANTHROPIC_API_KEY` |
+| `langbraid-openai` | `OPENAI_API_KEY` |
+| `langbraid-gemini` | `GEMINI_API_KEY` or `GOOGLE_API_KEY` |
+| `langbraid-huggingface` | `HF_TOKEN` |
+| `langbraid-ollama` | A running Ollama with `qwen3:1.7b` |
+
+Recording makes a few billed calls. Headers are never saved. Review the cassette diff before you commit it.
+
+## Formats
+
+JSON Schemas for run records, run events and run graphs are in `spec/`, with valid and invalid example files. `SpecExamplesTest` in `langbraid-core` checks every example against its schema, and tests in `langbraid-test` check exported records, events and graphs against the schemas.
+
+## IDE setup
+
+Import the root `pom.xml` as a Maven project in IntelliJ IDEA, Eclipse or VS Code. Set the project SDK to Java 21 or later.

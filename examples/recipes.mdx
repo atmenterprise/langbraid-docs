@@ -1,0 +1,162 @@
+---
+title: "Recipes"
+description: "Short, complete patterns for common agent tasks: classification, retrieval, extraction, routing and more."
+icon: "book"
+---
+
+Each recipe is a pattern you can copy. They use only the public API, and work with any provider: replace `model` with the model you use.
+
+## Classify text
+
+Use an enum in the output record, so the model must pick one of the allowed values.
+
+```java
+enum Category { BILLING, SHIPPING, RETURNS, OTHER }
+
+record Triage(Category category, @Description("Why, in one sentence") String reason) {}
+
+Agent<Triage> triage = Agent.builder("triage")
+        .model(model)
+        .instructions("Classify the customer's message.")
+        .output(Triage.class)
+        .build();
+
+Triage result = triage.call("My parcel still hasn't arrived after two weeks.");
+```
+
+## Extract data from a document
+
+```java
+record Invoice(
+        String supplier,
+        @Description("ISO 8601 date") String date,
+        @Description("Total in pence") long total,
+        List<Line> lines) {
+    record Line(String description, int quantity, @Description("Price in pence") long price) {}
+}
+
+Agent<Invoice> extractor = Agent.builder("invoice-extractor")
+        .model(model)
+        .instructions("Extract the invoice. Use only what the text says.")
+        .output(Invoice.class)
+        .build();
+
+Invoice invoice = extractor.call(invoiceText);
+```
+
+## Answer from your documents (retrieval)
+
+LangBraid has no retrieval pipeline: search is a tool you write, using any search engine or vector store. Return sources so they appear in the run record.
+
+```java
+record Query(@Description("What to search for") String text) {}
+
+Tool search = Tools.of("search_docs", "Search the handbook. Returns the best passages.",
+        Query.class, ToolEffect.READ_ONLY, (query, ctx) -> {
+            List<Passage> passages = index.search(query.text(), 5);
+            return ToolOutput.of(passages.stream().map(Passage::text).collect(joining("\n---\n")))
+                    .withSources(passages.stream()
+                            .map(p -> new ToolOutput.Source(p.title(), p.url()))
+                            .toList());
+        });
+
+Agent<String> assistant = Agent.builder("handbook")
+        .model(model)
+        .instructions("""
+                Answer only from passages you find with search_docs.
+                If they don't contain the answer, say you don't know.
+                """)
+        .tools(search)
+        .build();
+```
+
+## Act with approval
+
+```java
+Tool refund = Tools.of("refund", "Refund an order in full.", Order.class,
+        ToolEffect.SIDE_EFFECT, (order, ctx) -> payments.refund(order.id()));
+
+Agent<String> support = Agent.builder("support")
+        .model(model)
+        .tools(findOrder, refund)
+        .requireApproval("refund")
+        .store(new PostgresRunStore(dataSource))
+        .build();
+```
+
+When the run returns `AwaitingDecision`, show the refund to a person and resume with their decision. See [Human approval](/tutorials/approvals).
+
+## Route to specialists
+
+```java
+Agent<String> billing = Agent.builder("billing").model(model)
+        .instructions("Answer billing questions.").tools(invoices).build();
+Agent<String> shipping = Agent.builder("shipping").model(model)
+        .instructions("Answer delivery questions.").tools(tracking).build();
+
+Agent<String> front = Agent.builder("front-desk")
+        .model(model)
+        .instructions("Pass each question to the right specialist and relay the answer.")
+        .tools(billing.asTool("Answers questions about invoices and payments"),
+               shipping.asTool("Answers questions about deliveries"))
+        .build();
+```
+
+## Keep private data on a local model
+
+```java
+Agent<String> reader = Agent.builder("private-reader")
+        .model(OllamaModel.builder("qwen3:1.7b").build())
+        .instructions("Summarise the patient notes without names or dates of birth.")
+        .tools(readNotes)
+        .build();
+
+Agent<String> planner = Agent.builder("planner")
+        .model(ClaudeModel.builder("claude-opus-5-5").build())
+        .tools(reader.asTool("Summarises a patient's notes, without identifying details"))
+        .build();
+```
+
+Only the local agent's summary reaches the hosted model.
+
+## Continue a conversation
+
+LangBraid v0.1.0 doesn't store chat history between runs. Pass the relevant history in the input, or give the agent a tool that reads it:
+
+```java
+String input = """
+        Conversation so far:
+        %s
+
+        New message: %s
+        """.formatted(history.render(), message);
+
+String reply = agent.call(input);
+history.add(message, reply);
+```
+
+## Stop a slow run
+
+```java
+Cancellation cancellation = new Cancellation();
+scheduler.schedule(cancellation::cancel, 30, TimeUnit.SECONDS);
+
+RunResult<String> result = agent.run(input, RunOptions.defaults().withCancellation(cancellation));
+```
+
+## Run many tasks in parallel
+
+Agents are immutable and safe to share, and runs block, so run each task on its own virtual thread:
+
+```java
+try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
+    List<Future<Triage>> results = messages.stream()
+            .map(message -> executor.submit(() -> triage.call(message)))
+            .toList();
+    for (Future<Triage> result : results) {
+        save(result.get());
+    }
+}
+```
+
+Provider rate limits still apply. Failed calls are retried under the agent's [retry policy](/tutorials/limits-retries-cancellation#retries).

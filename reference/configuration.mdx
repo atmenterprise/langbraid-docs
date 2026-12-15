@@ -1,0 +1,55 @@
+---
+title: "Configuration"
+description: "Environment variables, system properties and defaults that LangBraid and its providers read."
+icon: "sliders"
+---
+
+LangBraid has no configuration files. Everything an agent uses is set in code, on its builder. The only settings read from the environment are provider credentials and a few conveniences for examples and tests.
+
+## Provider credentials
+
+Each provider reads its credentials from the environment unless you pass your own client.
+
+| Provider | Variables | Read by |
+| --- | --- | --- |
+| Claude | `ANTHROPIC_API_KEY`, and optionally `ANTHROPIC_BASE_URL` | The Anthropic Java SDK |
+| OpenAI | `OPENAI_API_KEY`, and optionally `OPENAI_BASE_URL`, `OPENAI_ORG_ID`, `OPENAI_PROJECT_ID` | The OpenAI Java SDK |
+| Gemini API | `GEMINI_API_KEY` or `GOOGLE_API_KEY` | The Google Gen AI SDK |
+| Gemini on Vertex AI | `GOOGLE_GENAI_USE_VERTEXAI=true`, `GOOGLE_CLOUD_PROJECT`, `GOOGLE_CLOUD_LOCATION`, and Google Cloud application default credentials | The Google Gen AI SDK |
+| Hugging Face | `HF_TOKEN` | `HuggingFaceModel` |
+| Ollama | None. Set the address with `baseUrl(...)`; the default is `http://localhost:11434`. | |
+
+<Warning>
+  Keys never appear in LangBraid's journals, run records, logs or errors. Keep them out of your own logs and source control too.
+</Warning>
+
+## Examples and tests
+
+| Name | Kind | Used by | Meaning |
+| --- | --- | --- | --- |
+| `OLLAMA_URL` | Environment | Examples | Ollama's address, default `http://localhost:11434` |
+| `LANGBRAID_POSTGRES_URL` | Environment | `ApprovalExample` | A JDBC URL, such as `jdbc:postgresql://localhost:5432/postgres?user=postgres&password=secret` |
+| `langbraid.cassettes` | System property | Contract tests | `replay` (default), `record` or `fill`. See [Contract tests](/developer/contract-tests#cassettes). |
+
+## Defaults
+
+| Setting | Default | Change with |
+| --- | --- | --- |
+| Model calls per run | 20 | `Limits.withMaxModelCalls` |
+| Tokens per run | No limit | `Limits.withMaxTokens` |
+| Time per run | 10 minutes | `Limits.withMaxDuration` |
+| Depth of agents calling agents | 3 | `Limits.withMaxDepth` |
+| Attempts per model call | 3 | `RetryPolicy` |
+| First retry delay | 1 second, doubling | `RetryPolicy` |
+| Output tokens per model call | 16,000 | `maxOutputTokens` |
+| Repairs of a wrong-type answer | 1 | `maxOutputRepairs` |
+| Tool calls in one turn | In parallel | `sequentialTools()` |
+| Run store | In memory, latest 1,000 runs | `store(...)` |
+| PostgreSQL table | `langbraid_journal` | `new PostgresRunStore(dataSource, table)` |
+| Ollama context size | 8,192 tokens | `OllamaModel.Builder.contextSize` |
+| Claude effort | `HIGH` | `ClaudeModel.Builder.effort` |
+| Telemetry content | Not recorded | `OpenTelemetryObserver.withContent()` |
+
+## Logging
+
+LangBraid logs through SLF4J. It never logs prompts, model output or tool data. Add an SLF4J binding, such as Logback or `slf4j-simple`, to see its messages.

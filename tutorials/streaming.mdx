@@ -1,0 +1,147 @@
+---
+title: "Streaming"
+description: "Show text, reasoning and tool activity as a run happens, and keep output from different calls apart."
+icon: "wave-square"
+---
+
+`run` and `resume` accept a callback that receives events while the run is in progress. The value they return is still the authoritative result: streamed text is provisional until its model call completes.
+
+## Stream an answer
+
+```java
+RunResult<String> result = agent.run("Write a note about archiving", event -> {
+    switch (event) {
+        case RunEvent.TextDelta text -> screen.append(text.callId(), text.text());
+        case RunEvent.AttemptDiscarded discarded -> screen.clear(discarded.callId());
+        case RunEvent.ToolStarted tool -> screen.status("Running " + tool.toolName());
+        default -> { }
+    }
+});
+```
+
+<Warning>
+  `RunEvent` isn't sealed, so new event types can be added without breaking your code. Always keep a `default` branch.
+</Warning>
+
+## Events
+
+| Event | Meaning |
+| --- | --- |
+| `RunStarted` | The run started, or resumed (`resumed()`) after a pause or crash |
+| `ReasoningDelta` | Part of the model's account of its reasoning, for providers that return one |
+| `TextDelta` | Part of the model's answer. Provisional until `MessageCompleted`. |
+| `AttemptDiscarded` | Throw away everything streamed for this call: the attempt failed and will be retried |
+| `MessageCompleted` | The model's message is final, at `messageIndex()` in the conversation |
+| `ToolStarted` | A tool is about to run. Not sent if the call is rejected or an interceptor answers it. |
+| `ToolFinished` | A tool finished: `SUCCEEDED`, `FAILED` or `REJECTED` |
+| `DecisionRequested` | A tool call is waiting for a person. The run pauses once the other tools finish. |
+| `RunFinished` | The run ended: `COMPLETED`, `AWAITING_DECISION`, `LIMIT_REACHED`, `CANCELLED` or `FAILED` |
+
+Every event has a `header()` with the run ID, a sequence number, a time, the ID of the call it is about and the ID of the call that contains it. The shortcuts `runId()`, `callId()` and `parentCallId()` read them directly. See the [run events reference](/reference/run-events).
+
+## A typical stream
+
+```mermaid
+sequenceDiagram
+    participant App as Your callback
+    participant Run as Agent run
+    Run->>App: RunStarted
+    Run->>App: TextDelta "Let me check" (call m1)
+    Run->>App: MessageCompleted (call m1)
+    Run->>App: ToolStarted get_weather (call t1)
+    Run->>App: ToolFinished SUCCEEDED (call t1)
+    Run->>App: TextDelta "It's sunny" (call m2)
+    Run->>App: MessageCompleted (call m2)
+    Run->>App: RunFinished COMPLETED
+```
+
+## Handle retries
+
+When a model call fails after streaming some text, LangBraid retries it. It first sends `AttemptDiscarded` for that call, so you can remove its text. Key your display by `callId()` to remove the right text.
+
+```java
+Map<String, StringBuilder> byCall = new LinkedHashMap<>();
+
+Consumer<RunEvent> onEvent = event -> {
+    switch (event) {
+        case RunEvent.TextDelta text -> byCall
+                .computeIfAbsent(text.callId(), id -> new StringBuilder())
+                .append(text.text());
+        case RunEvent.AttemptDiscarded discarded -> byCall.remove(discarded.callId());
+        default -> { }
+    }
+};
+```
+
+## Show reasoning
+
+Models that think before answering can stream a summary of their reasoning as `ReasoningDelta` events. Show it differently from the answer, and remember that it is the model's own account, which may not reflect what really caused its answer.
+
+```java
+case RunEvent.ReasoningDelta reasoning -> System.out.print("\u001B[2m" + reasoning.text() + "\u001B[0m");
+```
+
+| Provider | How to turn reasoning on |
+| --- | --- |
+| Claude | On by default: `.reasoning(ClaudeModel.Reasoning.SUMMARIZED)` |
+| OpenAI | On by default for reasoning models: `.reasoning(true)` |
+| Gemini | On by default: `.thoughts(true)` |
+| Ollama | `.thinking(true)`, for models that can think |
+| Hugging Face | Streamed when the provider sends it |
+
+## Nested agents
+
+An agent [used as a tool](/tutorials/multi-agent) streams its events into the same callback, under its own run ID. Its events' `parentCallId()` is the tool call that started it, so you can show its output inside that tool call, or skip it:
+
+```java
+AtomicReference<RunId> top = new AtomicReference<>();
+
+agent.run(input, event -> {
+    top.compareAndSet(null, event.runId());   // the first event is the top run's RunStarted
+    if (!event.runId().equals(top.get())) {
+        return;                               // from a nested agent
+    }
+    show(event);
+});
+```
+
+## Ordering and speed
+
+- Events from one run arrive one at a time, in order. They can arrive on different threads, because tools run in parallel on virtual threads.
+- A slow callback slows the run. Events are never dropped.
+- An exception thrown by the callback is logged, and the run continues.
+- Streamed text isn't written to the journal. Completed messages are.
+
+## Typed answers
+
+For an agent with an [output type](/tutorials/structured-output), the JSON answer is streamed as `TextDelta` text. Only the returned object is checked against the schema. To stream text only after it has been checked, build the agent with `.holdTextUntilChecked()`.
+
+## Stream to a web client
+
+Events are plain Java records, so you can forward them however you like. This sketch sends text to a browser with server-sent events, using only the JDK's `HttpServer`:
+
+```java expandable
+server.createContext("/ask", exchange -> {
+    exchange.getResponseHeaders().add("Content-Type", "text/event-stream");
+    exchange.sendResponseHeaders(200, 0);
+    try (OutputStream out = exchange.getResponseBody()) {
+        agent.run(question(exchange), event -> {
+            if (event instanceof RunEvent.TextDelta text) {
+                try {
+                    out.write(("data: " + text.text().replace("\n", "\\n") + "\n\n")
+                            .getBytes(StandardCharsets.UTF_8));
+                    out.flush();
+                } catch (IOException e) {
+                    throw new UncheckedIOException(e);
+                }
+            }
+        });
+    }
+});
+```
+
+`RunEventJson` in `langbraid-core` writes an event as JSON in the documented [run event format](/reference/run-events#json-format), for clients in other languages.
+
+## Cancel a stream
+
+To stop a run when the user presses **Stop**, pass a `Cancellation`. See [Cancel a run](/tutorials/limits-retries-cancellation#cancel-a-run).

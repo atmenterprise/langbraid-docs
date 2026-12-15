@@ -1,0 +1,125 @@
+---
+title: "Gemini"
+description: "Use Google's Gemini models through the official Google Gen AI Java SDK, on the Gemini API or Vertex AI."
+icon: "gem"
+---
+
+`langbraid-gemini` calls Gemini through the official [Google Gen AI Java SDK](https://github.com/googleapis/java-genai), on the Gemini API or Vertex AI.
+
+## Install
+
+<CodeGroup>
+```xml Maven
+<dependency>
+    <groupId>uk.appsthatmatter.langbraid</groupId>
+    <artifactId>langbraid-gemini</artifactId>
+</dependency>
+```
+
+```kotlin Gradle
+implementation("uk.appsthatmatter.langbraid:langbraid-gemini")
+```
+</CodeGroup>
+
+## Credentials
+
+<Tabs>
+  <Tab title="Gemini API">
+    Set `GEMINI_API_KEY` (or `GOOGLE_API_KEY`) to a key from Google AI Studio.
+  </Tab>
+  <Tab title="Vertex AI">
+    Set the SDK's Vertex AI variables, and sign in with Application Default Credentials:
+
+    ```bash
+    export GOOGLE_GENAI_USE_VERTEXAI=true
+    export GOOGLE_CLOUD_PROJECT=my-project
+    export GOOGLE_CLOUD_LOCATION=us-central1
+    gcloud auth application-default login
+    ```
+
+    Or pass a client configured in code, as shown [below](#vertex-ai-in-code).
+  </Tab>
+</Tabs>
+
+## Create a model
+
+```java
+ChatModel model = GeminiModel.builder("gemini-3-flash-preview")
+        .thinkingLevel(GeminiModel.ThinkingLevel.HIGH)
+        .build();
+```
+
+## Settings
+
+| Setting | Default | Notes |
+| --- | --- | --- |
+| `thoughts` | On | Stream and record summaries of the model's thinking |
+| `thinkingLevel` | The model's own | `MINIMAL`, `LOW`, `MEDIUM` or `HIGH`. More is slower and costs more. |
+| `temperature` | The model's own | Google recommends the default for Gemini 3 models |
+| `client` | From the environment | A `Client`, for Vertex AI or another base URL. Each request turns its retries off. |
+
+## How LangBraid uses Gemini
+
+- **Thought signatures are kept.** Gemini attaches signatures to the parts it returns, and requires them back on later calls when a model that thinks uses tools. LangBraid keeps each part exactly as Gemini sent it.
+- **Tool call IDs are made stable.** Gemini doesn't always give tool calls an ID, so LangBraid makes one that is the same every time the run is replayed.
+- **One attempt per request.** Every request sets the SDK's retry attempts to one and turns off automatic function calling, also for a client you supply.
+
+## Examples
+
+### Stream thought summaries
+
+This is `GeminiThinkingExample`:
+
+```java
+GeminiModel model = GeminiModel.builder("gemini-3-flash-preview")
+        .thinkingLevel(GeminiModel.ThinkingLevel.HIGH)
+        .build();
+Agent<String> agent = Agent.builder("puzzler").model(model).build();
+
+agent.run("A bat and a ball cost 1.10 in total. The bat costs 1.00 more than the ball."
+        + " How much does the ball cost? Answer in one sentence.", event -> {
+            switch (event) {
+                case RunEvent.ReasoningDelta thought -> System.out.print(thought.text());
+                case RunEvent.TextDelta text -> System.out.print(text.text());
+                default -> { }
+            }
+        });
+```
+
+### Tools and typed answers
+
+```java
+Agent<Invoice> agent = Agent.builder("invoice-extractor")
+        .model(GeminiModel.builder("gemini-3-flash-preview").build())
+        .tools(lookupSupplier)
+        .output(Invoice.class)
+        .build();
+```
+
+Typed answers use Gemini's `responseJsonSchema`.
+
+### Vertex AI in code
+
+```java
+Client client = Client.builder()
+        .vertexAI(true)
+        .project("my-project")
+        .location("us-central1")
+        .build();
+
+ChatModel model = GeminiModel.builder("gemini-3-flash-preview").client(client).build();
+```
+
+### Fast, cheap answers
+
+```java
+ChatModel model = GeminiModel.builder("gemini-3-flash-preview")
+        .thinkingLevel(GeminiModel.ThinkingLevel.MINIMAL)
+        .thoughts(false)
+        .build();
+```
+
+## Notes
+
+- A blocked prompt or response is reported as `StopReason.REFUSED`.
+- Run `GeminiThinkingExample` and `StreamingExample` with `gemini` to try it. See [Runnable examples](/examples/runnable-examples).

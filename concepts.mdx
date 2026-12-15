@@ -1,0 +1,88 @@
+---
+title: "Core concepts"
+description: "The vocabulary of LangBraid: agents, runs, tools, effects, approvals, the journal and run records."
+icon: "lightbulb"
+---
+
+## Agent
+
+An **agent** is a model, instructions, tools and an answer type. You build it once with `Agent.builder(name)` and reuse it for many runs. An agent is immutable and safe to share between threads.
+
+`Agent<T>` answers with `T`: `String` by default, or a Java record when you call `.output(MyRecord.class)`.
+
+## Run
+
+A **run** is one task given to an agent, identified by a `RunId`. It starts with `agent.run(input)` or `agent.call(input)`, and may be continued with `agent.resume(runId, ...)`.
+
+A run ends in one of four expected ways, returned as a `RunResult<T>`:
+
+| Result | Meaning |
+| --- | --- |
+| `Completed<T>` | The agent answered. `output()` is the answer. |
+| `AwaitingDecision<T>` | A tool call needs a person's decision. The run is saved and paused. |
+| `LimitReached<T>` | A limit, such as the number of model calls, stopped the run. |
+| `Cancelled<T>` | You cancelled the run. |
+
+Failures, such as a model that keeps failing or a bug in your code, are exceptions instead. See [Results and errors](/reference/results-and-errors).
+
+## The agent loop
+
+Each run follows the same loop:
+
+```mermaid
+flowchart TD
+    A[Build the request from instructions, conversation and tools] --> B{Within limits?}
+    B -- no --> L[LimitReached]
+    B -- yes --> C[Call the model]
+    C --> D{Final answer?}
+    D -- yes --> E[Check the answer] --> F[Completed]
+    D -- tool calls --> G{Any need approval?}
+    G -- yes --> P[Save and pause: AwaitingDecision]
+    G -- no --> H[Check arguments and run tools in parallel]
+    H --> A
+```
+
+The conversation is only ever appended to. Instructions, tools and earlier messages never change during a run.
+
+## Tool
+
+A **tool** is something the model can ask to run: a name, a description, a JSON Schema for its input, and code. Most tools are made with `Tools.of`, from a Java record and a function. Another agent can be a tool too.
+
+## Tool effect
+
+Every tool declares what running it twice would do. LangBraid uses this when a run resumes after a crash.
+
+| Effect | Meaning | After a crash |
+| --- | --- | --- |
+| `READ_ONLY` | Changes nothing | Run again |
+| `IDEMPOTENT` | Running it twice has the same effect as once, given the same idempotency key | Run again with the same key |
+| `SIDE_EFFECT` | Running it twice could do something twice, such as send two emails | Never repeated automatically. A person is asked. |
+
+## Decision
+
+When a tool requires approval, the run pauses with one `PendingDecision` per call. A person turns each one into a `Decision`: approve, reject with a reason the model sees, or replace the arguments.
+
+## Journal and run store
+
+Every run writes an append-only **journal**: model responses, tool starts and results, decisions and the outcome. A **run store** keeps journals. The default store keeps recent runs in memory; `PostgresRunStore` keeps them in a database so another process can resume them.
+
+The journal is the source of truth for resuming. Its format is internal.
+
+## Run record
+
+A **run record** is the documented, versioned JSON export of a run: what was sent to the model, which tools it could use, what each tool received and returned, who decided what, and every retry and limit. It can be rendered as a **timeline** or a **run graph**, and redacted on export without affecting resume.
+
+## Events
+
+While a run is in progress, it streams **events**: text and reasoning as they arrive, tool starts and finishes, decisions requested and the run's end. Events are for showing progress. The returned `RunResult` is the authoritative answer.
+
+## Observer
+
+A **run observer** hears about each run segment, model call and tool call. `langbraid-otel` provides one that reports OpenTelemetry traces and metrics.
+
+## Where to go next
+
+<Columns cols={2}>
+  <Card title="Agents" icon="robot" href="/tutorials/agents">Build and configure agents.</Card>
+  <Card title="Durable runs" icon="floppy-disk" href="/tutorials/durable-runs">How pausing and resuming work.</Card>
+</Columns>

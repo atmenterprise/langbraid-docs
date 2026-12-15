@@ -1,0 +1,93 @@
+---
+title: "Journal and resume"
+description: "How the append-only journal works, how resume rebuilds a run, and how concurrent writers and crashes are handled."
+icon: "book-bookmark"
+---
+
+The journal is the source of truth for a run. Everything needed to resume is in it, and nothing else is needed.
+
+## Entries
+
+A `RunStore` holds a list of `JournalEntry` records for each run:
+
+```java
+public record JournalEntry(
+        long sequence,      // position in the run's journal, from 0
+        Instant at,         // when it was written, in whole microseconds
+        int formatVersion,  // version of the entry's encoding
+        String type,        // what kind of step, internal to LangBraid
+        String dataJson) {} // the step's data, internal to LangBraid
+```
+
+`type` and `dataJson` are internal. Stores must keep every field exactly as given, and outside tools read the [run record](/tutorials/run-records), never the journal.
+
+## What is written, and when
+
+| Moment | Entry type |
+| --- | --- |
+| A run starts | `run_started`: the agent's name, fingerprint, instructions, tools, output schema and the input |
+| A segment is traced | `trace_recorded`: its trace and span IDs |
+| A model call starts, retries and finishes | `model_call_started`, `model_attempt_started`, `model_attempt_failed`, `model_call_finished` |
+| The model asks for a tool | `tool_requested`, with the tool's effect |
+| Before a tool runs | `tool_started`, with its arguments and idempotency key |
+| A tool runs another agent | `agent_called`, with the nested run's ID |
+| A tool finishes | `tool_finished`, with its result |
+| Tool results or a repair request join the conversation | `message_added` |
+| A call needs a person | `decision_requested`, with its reason |
+| A person decides | `decision_made`: the outcome, who and when |
+| A run pauses, or resumes | `run_paused`, `run_resumed` |
+| A run ends | `run_finished`, with its status, answer, error or limit |
+
+Streamed text isn't written. Completed messages are.
+
+## Appends are conditional
+
+```java
+void append(RunId run, long expectedSequence, List<JournalEntry> entries) throws ConflictException;
+```
+
+An append writes all its entries or none, and only if the run has exactly `expectedSequence` entries. Otherwise it throws `ConflictException`. This one rule gives:
+
+- **One writer wins.** If two processes resume the same run, both read N entries; the first to append at N succeeds, and the second gets a conflict and stops.
+- **No lost steps.** A process can't overwrite entries it hasn't seen.
+
+## Resume
+
+`agent.resume(runId, decisions)`:
+
+1. reads the journal;
+2. checks the run belongs to this agent, and compares the fingerprint (`ChangedAgentException` unless `allowingChangedAgent()`);
+3. rebuilds the conversation and the state of every tool call;
+4. applies the decisions, checking each matches a pending call;
+5. continues the [agent loop](/developer/agent-loop) from where it stopped.
+
+## Crash safety
+
+A crash can happen between any two journal writes. Because a tool's start is saved before it runs, every crash leaves the journal in one of these states:
+
+| Journal shows | Meaning | On resume |
+| --- | --- | --- |
+| No `tool_started` | The tool never ran | Plan it normally |
+| `tool_started`, no result | The tool may or may not have taken effect | By effect: rerun `READ_ONLY` and `IDEMPOTENT`, ask about `SIDE_EFFECT` |
+| `tool_started` and a result | The tool finished | Use the result |
+
+LangBraid guarantees that it never *silently* repeats a `SIDE_EFFECT` tool. It can't guarantee exactly-once effects in external systems: that needs idempotency keys, which `IDEMPOTENT` tools receive.
+
+### How it is tested
+
+`RunStoreContract` wraps the store in a `CrashingStore` that stops the "process" at a chosen append, either just before or just after the entry is saved. The test then:
+
+1. waits for tools that had started, as a dying process would have run them;
+2. resumes the run, as a new process;
+3. answers any decision requests;
+4. checks that the run completed, `SIDE_EFFECT` tools ran at most once, `IDEMPOTENT` tools used one key, and a person was asked whenever a side effect's outcome was unknown.
+
+It does this for every append in turn, for a scenario with parallel tools and one with approval. A separate test crashes at the exact moment after a side effect ran but before its result was saved, so that case is always covered whatever order the threads run in.
+
+## Fingerprints
+
+The fingerprint is a SHA-256 hash of the agent's instructions, tool specs and output schema. It is in the run record as `run.agent.fingerprint`. A different fingerprint on resume means the agent changed while the run was paused.
+
+## Format versions
+
+Each entry has a `formatVersion`. LangBraid writes version 1, and refuses to read an entry of any other version, so a journal is never misread. A future change to the encoding will come with a new version number and, where possible, a reader for the old one.

@@ -1,0 +1,139 @@
+---
+title: "Agents"
+description: "Build an agent, give it instructions and tools, and run it."
+icon: "robot"
+---
+
+An agent is a model, instructions, tools and an answer type. Only the model is required.
+
+## Build an agent
+
+```java
+Agent<String> agent = Agent.builder("support")
+        .model(model)
+        .instructions("""
+                You answer questions about orders.
+                Use the tools to look things up. Never guess an order's status.
+                """)
+        .tools(findOrder, trackParcel)
+        .build();
+```
+
+The name identifies the agent in events, run records and telemetry. Keep it short and stable, because it is stored in every run.
+
+`build()` checks the configuration straight away. It fails if there is no model, if two tools have the same name, or if the agent uses tools and the model can't call them.
+
+## Run an agent
+
+There are two ways, for two needs.
+
+<Tabs>
+  <Tab title="call: just the answer">
+    ```java
+    String answer = agent.call("Where is order 1042?");
+    ```
+
+    `call` returns the answer. It throws `IncompleteRunException` if the run pauses, reaches a limit or is cancelled, and `AgentException` if it fails.
+
+    Use it for scripts, tests and agents that never pause.
+  </Tab>
+  <Tab title="run: every outcome">
+    ```java
+    RunResult<String> result = agent.run("Where is order 1042?");
+
+    switch (result) {
+        case RunResult.Completed<String> done -> reply(done.output());
+        case RunResult.AwaitingDecision<String> waiting -> askSomeone(waiting.pending());
+        case RunResult.LimitReached<String> stopped -> reply("Sorry, that took too long: " + stopped.limit());
+        case RunResult.Cancelled<String> cancelled -> reply("Stopped.");
+    }
+    ```
+
+    `run` returns every expected outcome as a type, so the compiler makes you handle each one. Failures are still exceptions.
+  </Tab>
+</Tabs>
+
+`run` and `call` block the calling thread until the run ends or pauses. Run them on a virtual thread or an executor if you need the thread back.
+
+## Stream progress
+
+Pass a callback to see text and tool calls as they happen:
+
+```java
+agent.run("Where is order 1042?", event -> {
+    if (event instanceof RunEvent.TextDelta text) {
+        System.out.print(text.text());
+    }
+});
+```
+
+See [Streaming](/tutorials/streaming).
+
+## Run options
+
+`RunOptions` groups the settings for one run:
+
+```java
+RunOptions options = RunOptions.defaults()
+        .withEvents(this::show)
+        .withCancellation(cancellation);
+
+agent.run("Write a long report", options);
+```
+
+| Option | Use it to |
+| --- | --- |
+| `withEvents` | Receive [events](/tutorials/streaming) |
+| `withCancellation` | [Cancel](/tutorials/limits-retries-cancellation#cancel-a-run) the run from another thread |
+| `allowingChangedAgent` | Resume a run although the agent's instructions, tools or output type changed |
+
+## Configure an agent
+
+| Builder method | Default | What it does |
+| --- | --- | --- |
+| `model(ChatModel)` | Required | The model to call |
+| `instructions(String)` | None | The system instructions |
+| `tools(Tool...)` | None | Tools the model may call |
+| `toolProvider(ToolProvider)` | None | Tools chosen when each run starts |
+| `output(Class)` | Text | A record type for a [typed answer](/tutorials/structured-output) |
+| `requireApproval(String...)` | None | Tools that need a person's [approval](/tutorials/approvals) |
+| `store(RunStore)` | In memory | Where [journals](/tutorials/durable-runs) are kept |
+| `limits(Limits)` | 20 model calls, 10 minutes | [Limits](/tutorials/limits-retries-cancellation) for each run |
+| `retryPolicy(RetryPolicy)` | 3 attempts | Retries of temporary model failures |
+| `observer(RunObserver)` | None | [Telemetry](/tutorials/observability) |
+
+The [AgentBuilder reference](/reference/agent-builder) lists every method.
+
+## The same agent on every provider
+
+Only the model changes. The rest of the code stays the same:
+
+<CodeGroup>
+```java Claude
+.model(ClaudeModel.builder("claude-opus-5-5").build())
+```
+
+```java OpenAI
+.model(OpenAiModel.builder("gpt-5.2").build())
+```
+
+```java Gemini
+.model(GeminiModel.builder("gemini-3-flash-preview").build())
+```
+
+```java Ollama
+.model(OllamaModel.builder("qwen3:1.7b").build())
+```
+
+```java Hugging Face
+.model(HuggingFaceModel.builder("openai/gpt-oss-120b").build())
+```
+</CodeGroup>
+
+Agents don't behave identically on every model. What *is* the same is defined by the [contract tests](/developer/contract-tests): message order, tool-call matching, error types, usage reporting and streaming.
+
+## Tips for good instructions
+
+- Say when to use each tool, and what to do when a tool fails.
+- Say what a good answer looks like: its length, tone and format.
+- Keep instructions stable. Changing them changes the agent's fingerprint, and paused runs then need `allowingChangedAgent()` to resume.

@@ -1,0 +1,116 @@
+---
+title: "OpenTelemetry"
+description: "Set up langbraid-otel and the OpenTelemetry SDK to send traces and metrics to a collector or backend."
+icon: "chart-line"
+---
+
+`langbraid-otel` provides `OpenTelemetryObserver`, which reports agent runs as OpenTelemetry traces and metrics. It depends only on the OpenTelemetry API: your application chooses the SDK and exporters.
+
+This page covers setup. For what is reported, see [Observability](/tutorials/observability).
+
+## Install
+
+Add the module, and the OpenTelemetry SDK with an exporter if your application doesn't have them yet:
+
+<CodeGroup>
+```xml Maven
+<dependency>
+    <groupId>uk.appsthatmatter.langbraid</groupId>
+    <artifactId>langbraid-otel</artifactId>
+</dependency>
+<!-- If your application doesn't configure OpenTelemetry yet: -->
+<dependency>
+    <groupId>io.opentelemetry</groupId>
+    <artifactId>opentelemetry-sdk-extension-autoconfigure</artifactId>
+</dependency>
+<dependency>
+    <groupId>io.opentelemetry</groupId>
+    <artifactId>opentelemetry-exporter-otlp</artifactId>
+</dependency>
+```
+
+```kotlin Gradle
+implementation("uk.appsthatmatter.langbraid:langbraid-otel")
+// If your application doesn't configure OpenTelemetry yet:
+implementation("io.opentelemetry:opentelemetry-sdk-extension-autoconfigure")
+implementation("io.opentelemetry:opentelemetry-exporter-otlp")
+```
+</CodeGroup>
+
+Import the [OpenTelemetry BOM](https://opentelemetry.io/docs/languages/java/) to manage the SDK versions.
+
+## Configure
+
+<Tabs>
+  <Tab title="Environment variables">
+    ```java
+    OpenTelemetrySdk sdk = AutoConfiguredOpenTelemetrySdk.initialize().getOpenTelemetrySdk();
+    OpenTelemetryObserver observer = OpenTelemetryObserver.create(sdk);
+    ```
+
+    ```bash
+    export OTEL_SERVICE_NAME=support-agent
+    export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318
+    export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+    ```
+  </Tab>
+  <Tab title="In code">
+    This is how `TelemetryExample` configures it:
+
+    ```java
+    OpenTelemetrySdk sdk = AutoConfiguredOpenTelemetrySdk.builder()
+            .addPropertiesSupplier(() -> Map.of(
+                    "otel.service.name", "langbraid-example",
+                    "otel.exporter.otlp.protocol", "http/protobuf",
+                    "otel.logs.exporter", "none"))
+            .build()
+            .getOpenTelemetrySdk();
+    ```
+  </Tab>
+  <Tab title="Java agent or framework">
+    If the OpenTelemetry Java agent, Spring Boot or another framework already configures OpenTelemetry, use the instance it provides:
+
+    ```java
+    OpenTelemetryObserver observer = OpenTelemetryObserver.create(GlobalOpenTelemetry.get());
+    ```
+  </Tab>
+</Tabs>
+
+Then add the observer to each agent:
+
+```java
+Agent<String> agent = Agent.builder("support")
+        .model(model)
+        .observer(observer)
+        .build();
+```
+
+One observer can be shared by every agent. Flush telemetry before a short-lived program exits:
+
+```java
+sdk.shutdown().join(10, TimeUnit.SECONDS);
+```
+
+## Options
+
+| Method | Effect |
+| --- | --- |
+| `OpenTelemetryObserver.create(openTelemetry)` | Traces and metrics, without prompt or tool content |
+| `.withContent()` | Also records prompts, answers, tool arguments and results on spans |
+
+## Backends
+
+Any backend that accepts OTLP works, directly or through an [OpenTelemetry Collector](https://opentelemetry.io/docs/collector/): for example Jaeger, Grafana Tempo and Prometheus, Honeycomb, Datadog, New Relic or Elastic.
+
+## Semantic conventions
+
+Span names and attributes follow the OpenTelemetry [GenAI semantic conventions](https://opentelemetry.io/docs/specs/semconv/gen-ai/). Those conventions are still changing, so LangBraid may follow their changes in minor releases. Names that start with `langbraid.` are LangBraid's own.
+
+## Troubleshooting
+
+| Symptom | Check |
+| --- | --- |
+| No spans arrive | The exporter endpoint and protocol, and that the SDK is shut down or flushed before exit |
+| Spans arrive, but no prompt text | Content is off by default. Use `.withContent()`. |
+| A resumed run is a separate trace | Expected: resuming starts a new trace linked to the first |
+| Errors in the logs, but runs succeed | Expected when the collector is down: telemetry never fails a run |

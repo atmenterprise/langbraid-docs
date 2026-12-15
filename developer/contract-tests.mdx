@@ -1,0 +1,103 @@
+---
+title: "Contract tests"
+description: "The shared tests every model provider and run store must pass, and how to record cassettes for offline provider tests."
+icon: "list-check"
+---
+
+`langbraid-test` includes two abstract JUnit test classes. Every built-in provider and store passes them, and so should yours.
+
+| Contract | Tests | Extend it for |
+| --- | --- | --- |
+| `ChatModelContract` | Streaming, tools, output limits, schemas, errors, interrupts | A `ChatModel` |
+| `RunStoreContract` | Reading and writing, conflicts, concurrent writers, crash and resume | A `RunStore` |
+
+## Model providers
+
+```java
+class MyModelContractTest extends ChatModelContract {
+
+    @Override
+    protected ChatModel model(URI baseUrl) {
+        return MyModel.builder("my-model").baseUrl(baseUrl).build();
+    }
+
+    @Override
+    protected URI upstream() {
+        return URI.create("https://api.example.com");
+    }
+}
+```
+
+`model(baseUrl)` must point your model at the given local address, where the test serves recorded traffic. `upstream()` is the real service, used only when recording.
+
+### What is checked
+
+| Test | Checks |
+| --- | --- |
+| `streamsTextThatMatchesTheResponse` | Streamed text equals the final message's text |
+| `asksForATool` | A tool call comes back with an ID, name and arguments, and stop reason `TOOL_CALLS` |
+| `continuesAfterAToolResult` | A tool result is sent back correctly, and the model answers |
+| `stopsAtTheOutputLimit` | A cut-off answer is reported as `MAX_TOKENS` |
+| `followsAnOutputSchema` | Native structured output follows the schema |
+| `serverErrorsCanBeRetried` | 429, 500, 503 and 529 are retryable |
+| `requestErrorsCannot` | 400, 401 and 404 aren't |
+| `stopsWhenInterruptedBeforeTheResponse` | An interrupt while waiting stops the call promptly |
+| `stopsWhenInterruptedWhileStreaming` | An interrupt mid-stream stops the call promptly |
+
+Every test also checks that each request your model sends matches the recorded request exactly, so a change in what you send is caught.
+
+### Cassettes
+
+Each test replays a cassette from `src/test/resources/cassettes`, named after the test. Choose the mode with `-Dlangbraid.cassettes`:
+
+| Mode | What it does |
+| --- | --- |
+| `replay` (default) | Serves recorded responses, and fails if a request differs from the recorded one |
+| `record` | Calls `upstream()` for real and saves the traffic. Needs credentials and makes billed calls. |
+| `fill` | Like `replay`, but saves the requests for hand-written responses that have none yet |
+
+```bash
+mvn -pl my-provider test -Dlangbraid.cassettes=record
+```
+
+Request headers are never saved, so cassettes contain no credentials.
+
+<Info>
+  If you can't call the service yet, write the responses by hand from the API's documentation, with a `null` request and `"source":"hand-written"`. Then run once with `-Dlangbraid.cassettes=fill` to save the requests your model sends, and record live when you can.
+</Info>
+
+Override `cassettes()` to keep cassettes elsewhere, and `maxOutputTokens()` if your model needs more room to reason.
+
+## Run stores
+
+```java
+class MyStoreTest extends RunStoreContract {
+
+    @Override
+    protected RunStore store() {
+        return new MyStore(dataSource);
+    }
+}
+```
+
+Return a new, empty store from each call.
+
+### What is checked
+
+| Test | Checks |
+| --- | --- |
+| `readsBackWhatWasAppended` | Entries come back in order |
+| `keepsEveryFieldUnchanged` | Every field of every entry is kept exactly |
+| `returnsNothingForAnUnknownRun` | An unknown run reads as empty |
+| `refusesAnAppendAtTheWrongPosition` | A stale append throws `ConflictException` |
+| `keepsRunsApart` | Runs don't see each other's entries |
+| `letsOneOfManyWritersWin` | Of many concurrent appends at one position, exactly one succeeds |
+| `letsOneOfTwoProcessesResumeARun` | Two agents resuming the same run: one completes, one gets a conflict, the side effect happens once |
+| `neverRepeatsASideEffectSilently` | Crashes before and after every journal write, then resumes, for parallel tools and approvals |
+| `asksBeforeRepeatingASideEffectWithAnUnknownOutcome` | A crash just after a side effect ran, before its result was saved, makes the run ask a person |
+
+The crash tests are described in [Journal and resume](/developer/journal-and-resume#how-it-is-tested).
+
+## In CI
+
+Both contracts run offline, so they run on every commit. LangBraid's own CI runs the PostgreSQL contract against a real database in Docker, through Testcontainers.

@@ -1,0 +1,61 @@
+---
+title: "Why LangBraid"
+description: "What LangBraid is built for, the rules it follows, and when another framework suits you better."
+icon: "scale-balanced"
+---
+
+LangBraid answers common complaints about LangChain-style frameworks. Each answer is a rule that the project tests, not a promise.
+
+| Complaint | LangBraid's rule | How it's checked |
+| --- | --- | --- |
+| Hidden prompts | No text reaches the model unless you can see and replace it. Texts LangBraid adds come from [`Prompts`](/tutorials/prompts). | Tests compare the complete request sent to the model |
+| Too many abstractions | One agent loop. No chains, expression language or generated proxies. | The quickstart uses only `Agent`, `Tool` and a model |
+| Provider features are lost | Each provider has typed settings, and provider-specific content is kept between turns | Each provider is tested with at least one native feature |
+| Hard to debug | Every run has an ordered journal of model calls, tool calls and decisions | A recorded run can be replayed offline |
+| Frequent breaking changes | A small public API with no provider or JSON library types in it | An architecture test checks the public signatures |
+| Dependency bloat | One module per provider. The core depends only on SLF4J and Jackson. | The build fails if the core gains another dependency |
+
+## Goals
+
+1. A useful agent fits in one short, readable file.
+2. Tools, models and agents can be added without changing the core.
+3. A run can wait for a person, survive a restart and continue without silently repeating a side effect.
+4. Agent behaviour can be tested offline and repeatably.
+5. Every run records enough evidence to be explained later: what was sent, what came back, who decided and what happened next.
+6. Output and progress can be streamed from any run.
+7. Telemetry uses OpenTelemetry and can go to any compatible collector or backend.
+
+## When to use LangBraid
+
+LangBraid suits you when:
+
+- an agent does something that matters, such as sending a message, changing a record or spending money, and a person must approve some of it;
+- runs are long enough to be interrupted by a deploy, a crash or a person who answers tomorrow;
+- you must explain afterwards why an agent did what it did;
+- you want to test agents in CI without calling a model.
+
+## When to use something else
+
+Be honest with yourself about these cases:
+
+- **You need retrieval pipelines, vector stores or document loaders out of the box.** LangBraid doesn't include them. Search is a [tool](/tutorials/tools) that you write. [LangChain4j](https://docs.langchain4j.dev) and Spring AI have many such integrations.
+- **You need many model providers today.** LangBraid supports five. Others can be added as a [`ChatModel`](/developer/custom-model-provider), but you have to write them.
+- **You need a stable API now.** LangBraid is pre-1.0 and not yet on Maven Central. See [Stability and versioning](/reference/stability).
+- **You need image, audio or video generation.** These are out of scope.
+
+## Compared with LangChain4j
+
+Both are Java frameworks for LLM applications. They make different trade-offs.
+
+| | LangBraid | LangChain4j |
+| --- | --- | --- |
+| Main abstraction | `Agent`, built with a builder | AI Services (annotated interfaces) and low-level model APIs |
+| Focus | Durable, approvable and explainable agent runs | Breadth of integrations and application building blocks |
+| Integrations | Five model providers, PostgreSQL, OpenTelemetry | Many model providers, embedding stores and framework integrations |
+| Retrieval (RAG) | Write it as a tool | Built-in RAG support |
+
+Check the [LangChain4j documentation](https://docs.langchain4j.dev) for its current features: it changes quickly.
+
+<Info>
+  You can use both: for example, call a LangChain4j retrieval pipeline from inside a LangBraid tool.
+</Info>

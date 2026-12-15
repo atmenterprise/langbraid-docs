@@ -1,0 +1,79 @@
+---
+title: "Custom observers"
+description: "Watch runs, model calls and tool calls for telemetry by implementing RunObserver."
+icon: "eye"
+---
+
+A `RunObserver` hears about every run segment, model call and tool call, without being able to change them. `OpenTelemetryObserver` is one; write another to send runs to a different monitoring system.
+
+## The interfaces
+
+```mermaid
+flowchart LR
+    O[RunObserver] -- segmentStarted --> R[RunObservation]
+    R -- modelCallStarted --> M[ModelCallObservation]
+    R -- toolCallStarted --> T[ToolCallObservation]
+    R -- segmentEnded --> E((end))
+```
+
+| Interface | Methods |
+| --- | --- |
+| `RunObserver` | `segmentStarted(Segment)`, returning a `RunObservation` |
+| `RunObservation` | `trace()`, `modelCallStarted(callId, model, request)`, `toolCallStarted(callId, call, effect)`, `segmentEnded(status, usage, failure)` |
+| `ModelCallObservation` | `firstOutput()`, `attemptFailed(exception)`, `ended(response, failure)` |
+| `ToolCallObservation` | `makeCurrent()`, `ended(output, failure)` |
+
+Every method has a default that does nothing, so implement only what you need.
+
+A **segment** is a new run, or a run resumed after a pause or crash. `segment.isResumed()` tells them apart, and `segment.earlier()` lists the earlier segments' traces. `segment.parent()` is the tool call that started a nested agent's run, or null.
+
+## Example: log slow model calls
+
+```java
+RunObserver slowCalls = segment -> new RunObservation() {
+    @Override
+    public ModelCallObservation modelCallStarted(String callId, ModelInfo model, ChatRequest request) {
+        long started = System.nanoTime();
+        return new ModelCallObservation() {
+            @Override
+            public void ended(ChatResponse response, Throwable failure) {
+                long millis = (System.nanoTime() - started) / 1_000_000;
+                if (millis > 10_000) {
+                    log.warn("{} took {} ms in run {}", model.model(), millis, segment.runId());
+                }
+            }
+        };
+    }
+};
+
+Agent<String> agent = Agent.builder("writer").model(model).observer(slowCalls).build();
+```
+
+## Example: count tokens per agent
+
+```java
+Map<String, LongAdder> tokens = new ConcurrentHashMap<>();
+
+RunObserver tokenCounter = segment -> new RunObservation() {
+    @Override
+    public void segmentEnded(RunEvent.RunStatus status, Usage usage, Throwable failure) {
+        tokens.computeIfAbsent(segment.agentName(), name -> new LongAdder())
+                .add(usage.totalTokens());
+    }
+};
+```
+
+## Link traces to run records
+
+If your observer creates traces, return the segment's trace from `RunObservation.trace()`. LangBraid saves it in the journal, and the run record lists it in `traceIds`, so people can go from a trace to the record and back.
+
+## Context propagation into tools
+
+`ToolCallObservation.makeCurrent()` is called on the tool's thread while the tool runs. Return a scope that makes your tracing context current, so instrumentation inside the tool is attributed to the call. Close it in the returned `Scope`.
+
+## Rules
+
+- **Return quickly.** Observers are called on the run's threads.
+- **Exceptions are logged and ignored.** An observer can't fail or change a run.
+- **Nested agents report to the caller's observer**, with `segment.parent()` set.
+- **Don't record content by default.** Prompts and tool data are sensitive; make including them an explicit option, as `OpenTelemetryObserver.withContent()` does.

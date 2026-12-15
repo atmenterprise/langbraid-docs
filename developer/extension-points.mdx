@@ -1,0 +1,73 @@
+---
+title: "Extension points"
+description: "Every interface you can implement to extend LangBraid, and how to plug each one in."
+icon: "puzzle-piece"
+---
+
+Everything an agent uses is passed to its builder. There is no classpath scanning, no service loader and no global registry. Each extension point is a small interface in `langbraid-core`, with no provider SDK or JSON library types in its signature: JSON is passed as strings.
+
+| To add | Implement | Pass it with | Guide |
+| --- | --- | --- | --- |
+| A tool | `Tool`, or `Tools.of(...)` | `tools(...)` | [Tools](/tutorials/tools) |
+| Tools chosen when a run starts | `ToolProvider` | `toolProvider(...)` | [Tools](/tutorials/tools#choose-tools-when-a-run-starts) |
+| A check or change around model calls | `ModelInterceptor` | `interceptModel(...)` | [Interceptors](/tutorials/interceptors) |
+| A check or change around tool calls | `ToolInterceptor` | `interceptTools(...)` | [Interceptors](/tutorials/interceptors) |
+| The texts LangBraid sends to the model | `Prompts` | `prompts(...)` | [Prompts](/tutorials/prompts) |
+| A model provider | `ChatModel` | `model(...)` | [Custom model providers](/developer/custom-model-provider) |
+| Somewhere to keep run journals | `RunStore` | `store(...)` | [Custom run stores](/developer/custom-run-store) |
+| Telemetry | `RunObserver` | `observer(...)` | [Custom observers](/developer/custom-observer) |
+| Redaction of exported records | `Redaction` | `RunRecordExporter.export(...)` | [Run records](/tutorials/run-records#redact-before-sharing) |
+
+## The interfaces
+
+```java
+interface ChatModel {
+    ModelInfo info();
+    ChatResponse chat(ChatRequest request, Consumer<ChatDelta> onDelta) throws ModelException;
+}
+
+interface Tool {
+    ToolSpec spec();
+    ToolOutput call(String argumentsJson, ToolContext context) throws Exception;
+}
+
+record ToolSpec(String name, String description, String inputSchemaJson, ToolEffect effect) {}
+
+interface ToolProvider {
+    List<Tool> tools(RunContext context);
+}
+
+interface ModelInterceptor {
+    ChatResponse intercept(ChatRequest request, CallContext context, Next next) throws ModelException;
+}
+
+interface ToolInterceptor {
+    ToolOutput intercept(Part.ToolCall call, ToolContext context, Next next) throws Exception;
+}
+
+interface RunStore {
+    void append(RunId run, long expectedSequence, List<JournalEntry> entries) throws ConflictException;
+    List<JournalEntry> read(RunId run);
+}
+
+interface RunObserver {
+    RunObservation segmentStarted(Segment segment);
+}
+```
+
+## Rules for plugins
+
+- **Plugins are passed explicitly.** If it isn't in the builder, the agent doesn't use it.
+- **Interceptors run in the order given**, the first outermost.
+- **Tool names are unique.** Two tools with the same name fail the build, or the run if they come from a `ToolProvider`.
+- **Tool providers are asked once per run**, when it starts.
+- **Observers can't affect runs.** Their exceptions are logged and ignored. Interceptors' exceptions are not.
+- **Contract tests exist** for `ChatModel` and `RunStore`. Run them against your implementation. See [Contract tests](/developer/contract-tests).
+
+## Packaging a plugin
+
+A plugin is an ordinary jar that depends on `langbraid-core`. Follow the same conventions as LangBraid's own modules:
+
+- Depend on `langbraid-core` with the version from the BOM, and test with `langbraid-test`.
+- Keep implementation classes in a package named `internal`, and expose only a small public class, such as a model with a builder.
+- Don't expose your SDK's types in public signatures.

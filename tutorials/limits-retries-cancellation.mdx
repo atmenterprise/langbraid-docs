@@ -1,0 +1,119 @@
+---
+title: "Limits, retries and cancellation"
+description: "Stop runs that go on too long, retry temporary model failures, and cancel a run from another thread."
+icon: "gauge"
+---
+
+## Limits
+
+Limits stop a run that goes on too long. When one is reached, the run returns `LimitReached` with the limit that stopped it.
+
+```java
+Agent<String> agent = Agent.builder("researcher")
+        .model(model)
+        .limits(Limits.defaults()
+                .withMaxModelCalls(10)
+                .withMaxTokens(200_000)
+                .withMaxDuration(Duration.ofMinutes(2)))
+        .build();
+```
+
+| Limit | Default | Counts |
+| --- | --- | --- |
+| `maxModelCalls` | 20 | Requests sent to a model, including retries |
+| `maxTokens` | No limit | Input and output tokens |
+| `maxDuration` | 10 minutes | Elapsed time of the run |
+| `maxDepth` | 3 | Levels of agents called by other agents |
+
+`Limits.of(maxModelCalls, maxDuration)` is a shortcut for the two most common limits.
+
+```java
+switch (agent.run(input)) {
+    case RunResult.LimitReached<String> stopped -> log.warn("Stopped by {}", stopped.limit());
+    // ...
+}
+```
+
+`limit()` is one of `MODEL_CALLS`, `TOKENS`, `DURATION` or `DEPTH`.
+
+<Note>
+  Tokens are checked before each model call, so one call can take a run past `maxTokens`. An answer that arrives in that call is still returned.
+</Note>
+
+Agents called as tools count towards the limits of the run that called them.
+
+### Output length
+
+`maxOutputTokens(n)` on the builder caps how many tokens the model may write in one call. The default is 16,000. If a model stops because it reached the cap, the run knows: providers report it as `MAX_TOKENS`.
+
+## Retries
+
+LangBraid retries temporary model failures itself, such as rate limits, server errors, timeouts and streams that end early. Provider SDKs' own retries are turned off, so attempts don't multiply and every attempt is recorded.
+
+```java
+Agent<String> agent = Agent.builder("writer")
+        .model(model)
+        .retryPolicy(new RetryPolicy(5, Duration.ofSeconds(2)))
+        .build();
+```
+
+| Policy | Attempts | First delay |
+| --- | --- | --- |
+| `RetryPolicy.defaults()` | 3 | 1 second, then 2. Each wait is twice the last. |
+| `RetryPolicy.none()` | 1 | None |
+
+Whether a failure is temporary is decided by the provider: `ModelException.retryable()` is true for rate limits, server errors, timeouts and broken streams, and false for bad requests and rejected credentials. Retries count towards `maxModelCalls`.
+
+If an attempt had already streamed text, an `AttemptDiscarded` event tells your UI to remove it. See [Streaming](/tutorials/streaming#handle-retries).
+
+## Cancel a run
+
+Pass a `Cancellation`, and cancel it from any thread:
+
+```java
+Cancellation cancellation = new Cancellation();
+RunOptions options = RunOptions.defaults()
+        .withEvents(this::show)
+        .withCancellation(cancellation);
+
+Future<RunResult<String>> running = executor.submit(() -> agent.run("Write a long report", options));
+
+// Later, for example when the user presses Stop:
+cancellation.cancel();
+```
+
+The run then:
+
+1. stops starting new model or tool calls;
+2. interrupts the model call in progress, even while the provider is still streaming;
+3. interrupts running tools;
+4. returns `RunResult.Cancelled`.
+
+It doesn't wait for a tool that ignores the interrupt. The run record shows such a tool as `interrupted`, because its outcome is unknown, and anything it does afterwards isn't recorded.
+
+### Cancellation in tools
+
+Tools that take a long time should check for cancellation, or register an action:
+
+```java
+(input, context) -> {
+    try (Cancellation.Registration stop = context.cancellation().onCancel(download::abort)) {
+        return download.run();
+    }
+}
+```
+
+`context.cancellation()` is also cancelled when a limit stops the run.
+
+## Timeouts for a whole request
+
+To bound how long your user waits, combine `maxDuration` with a cancellation:
+
+```java
+ScheduledFuture<?> timeout = scheduler.schedule(cancellation::cancel, 30, TimeUnit.SECONDS);
+try {
+    return agent.run(input, RunOptions.defaults().withCancellation(cancellation));
+} finally {
+    timeout.cancel(false);
+}
+```
