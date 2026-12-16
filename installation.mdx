@@ -1,19 +1,21 @@
 ---
 title: "Installation"
-description: "Add LangBraid to a Maven or Gradle build, choose modules, and build a snapshot from source."
+description: "Add LangBraid to a Maven or Gradle build from Maven Central, choose modules, or build it from source."
 icon: "download"
 ---
 
-import Prerelease from "/snippets/prerelease.mdx";
+import LatestRelease from "/snippets/latest-release.mdx";
 
 ## Requirements
 
 - Java 21 or later. LangBraid uses records, sealed types, pattern matching and virtual threads.
 - Maven 3.9 or later, or Gradle.
 
-<Prerelease />
+<LatestRelease />
 
 ## Use the BOM
+
+LangBraid is published to Maven Central under the group ID `uk.appsthatmatter.langbraid`. Maven and Gradle find it there with no extra repository settings.
 
 The bill of materials (BOM) keeps every LangBraid module on the same version. Import it once, then add modules without versions.
 
@@ -24,7 +26,7 @@ The bill of materials (BOM) keeps every LangBraid module on the same version. Im
         <dependency>
             <groupId>uk.appsthatmatter.langbraid</groupId>
             <artifactId>langbraid-bom</artifactId>
-            <version>0.1.0-SNAPSHOT</version>
+            <version>0.1.0</version>
             <type>pom</type>
             <scope>import</scope>
         </dependency>
@@ -50,7 +52,7 @@ The bill of materials (BOM) keeps every LangBraid module on the same version. Im
 
 ```kotlin Gradle (Kotlin)
 dependencies {
-    implementation(platform("uk.appsthatmatter.langbraid:langbraid-bom:0.1.0-SNAPSHOT"))
+    implementation(platform("uk.appsthatmatter.langbraid:langbraid-bom:0.1.0"))
     implementation("uk.appsthatmatter.langbraid:langbraid-core")
     implementation("uk.appsthatmatter.langbraid:langbraid-anthropic")
     testImplementation("uk.appsthatmatter.langbraid:langbraid-test")
@@ -59,7 +61,7 @@ dependencies {
 
 ```groovy Gradle (Groovy)
 dependencies {
-    implementation platform('uk.appsthatmatter.langbraid:langbraid-bom:0.1.0-SNAPSHOT')
+    implementation platform('uk.appsthatmatter.langbraid:langbraid-bom:0.1.0')
     implementation 'uk.appsthatmatter.langbraid:langbraid-core'
     implementation 'uk.appsthatmatter.langbraid:langbraid-anthropic'
     testImplementation 'uk.appsthatmatter.langbraid:langbraid-test'
@@ -87,9 +89,9 @@ You always need `langbraid-core`. Add one module for each model provider you use
 
 See [Modules](/reference/modules) for what each module contains.
 
-## Use a snapshot build
+## Build from source
 
-Until 0.1.0 is published, install LangBraid into your local Maven repository:
+To try changes that aren't released yet, install LangBraid from the `main` branch into your local Maven repository:
 
 ```bash
 git clone https://github.com/atmenterprise/langbraid.git
@@ -97,7 +99,7 @@ cd langbraid
 mvn install -DskipTests
 ```
 
-Then use version `0.1.0-SNAPSHOT`. Gradle builds also need `mavenLocal()` in their repositories:
+Then use the version in the repository's `pom.xml`, which ends in `-SNAPSHOT`. Gradle builds also need `mavenLocal()` in their repositories:
 
 ```kotlin build.gradle.kts
 repositories {

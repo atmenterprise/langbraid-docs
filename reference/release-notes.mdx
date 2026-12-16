@@ -5,8 +5,8 @@ icon: "clock-rotate-left"
 rss: true
 ---
 
-<Update label="0.1.0" description="Unreleased" tags={["Snapshot"]}>
-  The first version. It isn't on Maven Central yet: [build it from source](/installation#use-a-snapshot-build) to try it.
+<Update label="0.1.0" description="16 December 2026" tags={["Release"]}>
+  The first release, now on [Maven Central](https://central.sonatype.com/namespace/uk.appsthatmatter.langbraid). Add it with the BOM, `uk.appsthatmatter.langbraid:langbraid-bom:0.1.0`: see [Installation](/installation). The source is tagged [`0.1.0`](https://github.com/atmenterprise/langbraid/releases/tag/0.1.0) on GitHub.
 
   ## Agents
 
@@ -40,7 +40,8 @@ rss: true
 
   ## Known limitations
 
-  - The Claude, OpenAI, Gemini and Hugging Face contract tests replay responses written from each API's documentation. They will be recorded against the live services before release.
+  - The Claude, OpenAI, Gemini and Hugging Face contract tests replay responses written from each API's documentation. They haven't been recorded against the live services yet.
   - An agent that requires approval can't be used as a tool.
+  - The run record, run event and run graph formats are still versioned `0.1-draft`.
   - Conversations aren't compacted: long runs are bounded by the model's context window and the run's limits.
 </Update>

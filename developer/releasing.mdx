@@ -5,7 +5,7 @@ icon: "box-open"
 ---
 
 <Note>
-  This page is for maintainers. LangBraid 0.1.0 hasn't been released yet.
+  This page is for maintainers. The latest release is 0.1.0.
 </Note>
 
 LangBraid is published to Maven Central under the group ID `uk.appsthatmatter.langbraid`, through the Central Portal.
@@ -30,7 +30,23 @@ LangBraid is published to Maven Central under the group ID `uk.appsthatmatter.la
   </Step>
 </Steps>
 
-## Each release
+## Each release, from GitHub
+
+<Steps>
+  <Step title="Check the release criteria">
+    Check the release criteria in the release plan, and record the provider cassettes live if they are out of date.
+  </Step>
+  <Step title="Run Prepare release">
+    In the **Actions** tab, open **Prepare release** and press **Run workflow**. Enter the version, such as `0.1.1`, and the next development version, such as `0.1.2-SNAPSHOT`.
+
+    The workflow sets the version in every POM and the README badge, sets `project.build.outputTimestamp`, builds and tests, commits, and pushes the version tag. It then runs the `Release` workflow, which uploads to the Central Portal and creates the GitHub release. The release commit is reachable only from its tag. The next development version goes to a `release/next-…` branch, with a pull request into `main` if Actions may create pull requests.
+  </Step>
+  <Step title="Publish">
+    In the Central Portal, check the deployment and press **Publish**. Then merge the next-version pull request.
+  </Step>
+</Steps>
+
+## Each release, by hand
 
 <Steps>
   <Step title="Check the release criteria">
@@ -46,7 +62,7 @@ LangBraid is published to Maven Central under the group ID `uk.appsthatmatter.la
     Also set `project.build.outputTimestamp` in the parent POM to the release time, so anyone can rebuild the tag and get the same bytes, and update the version in the README and the docs.
   </Step>
   <Step title="Tag and push">
-    Commit, tag `v0.1.0` and push the tag. The `Release` workflow checks that the tag matches the version, then builds, tests, signs and uploads every module except the examples.
+    Commit, tag `0.1.0` and push the tag. Tags have no `v` prefix. The `Release` workflow checks that the tag matches the version, then builds, tests, signs and uploads every module except the examples.
   </Step>
   <Step title="Publish">
     In the Central Portal, check the deployment and press **Publish**. Uploads aren't published automatically, so a mistake can still be dropped.

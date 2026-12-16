@@ -4,6 +4,10 @@
   "version": 2,
   "name": "LangBraid",
   "description": "Agents in Java that pause, resume and explain themselves.",
+  "banner": {
+    "content": "**LangBraid 0.1.0 is out** and on Maven Central. [Read the release notes](/reference/release-notes).",
+    "dismissible": true
+  },
   "colors": {
     "primary": "#8A6D00",
     "light": "#FFDE59",

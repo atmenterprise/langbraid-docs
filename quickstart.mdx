@@ -4,7 +4,7 @@ description: "Build an agent that calls a tool and streams its answer, then see 
 icon: "rocket"
 ---
 
-import Prerelease from "/snippets/prerelease.mdx";
+import LatestRelease from "/snippets/latest-release.mdx";
 
 In about 15 minutes you will build an agent that calls a tool, streams its answer, and prints a timeline of what it did.
 
@@ -22,7 +22,7 @@ In about 15 minutes you will build an agent that calls a tool, streams its answe
 | Gemini | `GEMINI_API_KEY` |
 | Hugging Face | `HF_TOKEN`, a token allowed to call Inference Providers |
 
-<Prerelease />
+<LatestRelease />
 
 <Steps>
   <Step title="Add LangBraid">
@@ -35,7 +35,7 @@ In about 15 minutes you will build an agent that calls a tool, streams its answe
             <dependency>
                 <groupId>uk.appsthatmatter.langbraid</groupId>
                 <artifactId>langbraid-bom</artifactId>
-                <version>0.1.0-SNAPSHOT</version>
+                <version>0.1.0</version>
                 <type>pom</type>
                 <scope>import</scope>
             </dependency>
@@ -57,7 +57,7 @@ In about 15 minutes you will build an agent that calls a tool, streams its answe
 
     ```kotlin Gradle (Kotlin)
     dependencies {
-        implementation(platform("uk.appsthatmatter.langbraid:langbraid-bom:0.1.0-SNAPSHOT"))
+        implementation(platform("uk.appsthatmatter.langbraid:langbraid-bom:0.1.0"))
         implementation("uk.appsthatmatter.langbraid:langbraid-core")
         // or langbraid-anthropic, -openai, -gemini, -huggingface
         implementation("uk.appsthatmatter.langbraid:langbraid-ollama")

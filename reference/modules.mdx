@@ -4,9 +4,9 @@ description: "Every LangBraid artifact: what it contains, what it depends on, an
 icon: "cubes"
 ---
 
-import Prerelease from "/snippets/prerelease.mdx";
+import LatestRelease from "/snippets/latest-release.mdx";
 
-<Prerelease />
+<LatestRelease />
 
 All modules share the group ID `uk.appsthatmatter.langbraid` and one version. Import the BOM and leave versions out of the individual dependencies:
 
@@ -16,7 +16,7 @@ All modules share the group ID `uk.appsthatmatter.langbraid` and one version. Im
     <dependency>
       <groupId>uk.appsthatmatter.langbraid</groupId>
       <artifactId>langbraid-bom</artifactId>
-      <version>0.1.0-SNAPSHOT</version>
+      <version>0.1.0</version>
       <type>pom</type>
       <scope>import</scope>
     </dependency>

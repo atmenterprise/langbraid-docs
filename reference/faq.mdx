@@ -11,7 +11,7 @@ icon: "circle-question"
     Building LLM agents in Java that call tools, can pause for a person's approval, survive a crash, and can be tested without calling a model. See [Why LangBraid](/why-langbraid).
   </Accordion>
   <Accordion title="Is it ready for production?">
-    Not yet. 0.1.0 hasn't been released, and four of the five providers' contract tests still need recording against the live services. Try it, and [report what you find](https://github.com/atmenterprise/langbraid/issues).
+    Not yet. 0.1.0, the first release, is pre-1.0, so the API can still change. Four of the five providers' contract tests also still need recording against the live services. Try it, and [report what you find](https://github.com/atmenterprise/langbraid/issues).
   </Accordion>
   <Accordion title="How is it different from LangChain4j or Spring AI?">
     LangBraid does less, on purpose. It has one agent loop instead of chains, no hidden prompts, and no retrieval pipeline or vector stores. In return, every run is journaled so it can pause and resume safely, every step is recorded in a documented format, and agents can be tested offline with scripted models. If you need many integrations, use one of those frameworks; LangBraid tools can call into them.
