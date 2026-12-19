@@ -5,7 +5,7 @@ icon: "box-open"
 ---
 
 <Note>
-  This page is for maintainers. The latest release is 0.1.0.
+  This page is for maintainers. The latest release is 0.1.1.
 </Note>
 
 LangBraid is published to Maven Central under the group ID `uk.appsthatmatter.langbraid`, through the Central Portal.
@@ -56,24 +56,24 @@ LangBraid is published to Maven Central under the group ID `uk.appsthatmatter.la
     Set it everywhere, including the BOM, which has no parent:
 
     ```bash
-    mvn versions:set -DnewVersion=0.1.0 -DprocessAllModules=true -DgenerateBackupPoms=false
+    mvn versions:set -DnewVersion=0.1.1 -DprocessAllModules=true -DgenerateBackupPoms=false
     ```
 
     Also set `project.build.outputTimestamp` in the parent POM to the release time, so anyone can rebuild the tag and get the same bytes, and update the version in the README and the docs.
   </Step>
   <Step title="Tag and push">
-    Commit, tag `0.1.0` and push the tag. Tags have no `v` prefix. The `Release` workflow checks that the tag matches the version, then builds, tests, signs and uploads every module except the examples.
+    Commit, tag `0.1.1` and push the tag. Tags have no `v` prefix. The `Release` workflow checks that the tag matches the version, then builds, tests, signs and uploads every module except the examples.
   </Step>
   <Step title="Publish">
     In the Central Portal, check the deployment and press **Publish**. Uploads aren't published automatically, so a mistake can still be dropped.
   </Step>
   <Step title="Start the next version">
-    Set the next snapshot version, such as `0.1.1-SNAPSHOT`, with the same `versions:set` command, and commit.
+    Set the next snapshot version, such as `0.1.2-SNAPSHOT`, with the same `versions:set` command, and commit.
   </Step>
 </Steps>
 
 ## What is published
 
-The parent POM `langbraid`, `langbraid-bom`, `langbraid-core`, `langbraid-test`, `langbraid-anthropic`, `langbraid-openai`, `langbraid-gemini`, `langbraid-ollama`, `langbraid-huggingface`, `langbraid-postgres` and `langbraid-otel`, each with sources, Javadoc and signatures. Javadoc leaves out `internal` packages.
+The parent POM `langbraid`, `langbraid-bom`, `langbraid-core`, `langbraid-test`, `langbraid-anthropic`, `langbraid-openai`, `langbraid-gemini`, `langbraid-ollama`, `langbraid-huggingface`, `langbraid-postgres`, `langbraid-otel`, `langbraid-otel-setup`, `langbraid-mcp` and `langbraid-server`, each with sources, Javadoc and signatures. Javadoc leaves out `internal` packages.
 
 Each jar names its Java module in its manifest (`Automatic-Module-Name`), which is its root package.

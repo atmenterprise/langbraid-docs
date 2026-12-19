@@ -5,6 +5,78 @@ icon: "clock-rotate-left"
 rss: true
 ---
 
+<Update label="0.1.1" description="December 2026" tags={["Release"]}>
+  Many agents, from any language. Add it with the BOM, `uk.appsthatmatter.langbraid:langbraid-bom:0.1.1`: see [Installation](/installation). The source is tagged [`0.1.1`](https://github.com/atmenterprise/langbraid/releases/tag/0.1.1) on GitHub.
+
+  Code and stored runs from 0.1.0 work with 0.1.1 unchanged. No migration is needed: see *Upgrading from 0.1.0* below.
+
+  ## Licence
+
+  - LangBraid is now licensed under the [Apache License 2.0](https://github.com/atmenterprise/langbraid/blob/main/LICENSE), instead of the GPL 3.0. The repository has a `NOTICE` file, and every source file has an SPDX header.
+
+  ## Graphs
+
+  - [`Graph`](/tutorials/graphs): combine agents and steps in a declared order, over an immutable state record, with edges, routes, loops and parallel branches.
+  - `build()` checks that every target exists, every node can be reached and has a way out, and every loop has a `maxSteps` limit.
+  - Graphs pause for approval, resume after a crash without repeating finished steps, and never silently repeat a `SIDE_EFFECT` step.
+  - Graphs stream `StepStarted` and `StepFinished` events, draw themselves as Mermaid or JSON, with a run on top, and have run records with one `step` operation for each visit.
+  - A graph can be used as a tool, including one that pauses.
+
+  ## Agents
+
+  - **Nested approval.** An agent or graph used as a tool can now require approval. Its pause pauses the caller, `PendingDecision.askedBy` names who asked, and resuming the caller passes each decision down, at any depth.
+  - **[Fallback models](/tutorials/fallback-and-costs#fallback-models).** `FallbackModel` moves to the next model only after a temporary failure with no output, so an answer never mixes two models.
+  - **[Costs and cost limits](/tutorials/fallback-and-costs#prices).** `Prices`, `AgentBuilder.prices` and `Limits.withMaxCost`. Each model call reserves what it could cost before it starts, and the run stops with `Limit.COST` before it would go over.
+  - `AgentBuilder.tools(Collection)`, and `RunOptions.withRunId` to choose a run's ID.
+
+  ## Any language
+
+  - **[`langbraid-mcp`](/integrations/tools/mcp).** Tools from MCP servers in any language, through the official MCP Java SDK. Tools are allow-listed, and are `SIDE_EFFECT` unless your application rates them. Speaks MCP `2026-07-28`, and older revisions such as `2025-11-25`.
+  - **[`langbraid-server`](/integrations/server/http-server).** Serve agents and graphs over an authenticated HTTP API, described in OpenAPI: idempotent starts, server-sent event streams that resume after a reconnect, decisions, and run records. Runs, keys and events survive a restart with a durable store.
+  - **[Python client](/integrations/server/python-client).** Sync, async and streaming use, with only the standard library.
+  - Example MCP tools in Python, Go and Rust, called from a Java agent in CI.
+
+  ## Observability
+
+  - **[`langbraid-otel-setup`](/integrations/observability/collectors).** `OtlpTelemetry` sets up OTLP over gRPC or HTTP, with headers, TLS, mutual TLS and sampling. The standard `OTEL_*` settings take precedence.
+  - Tested Collector setups for Jaeger, Grafana Tempo with Prometheus, Grafana Cloud, and one that removes content and sends to two destinations.
+  - `TraceContext` passes traces through the server, the Python client and MCP tool calls, so one trace can follow a request across languages. A resumed segment joins the trace of the request that resumed it.
+  - Graph steps are reported to observers as tool calls, so they appear as `execute_tool` spans.
+
+  ## Run records
+
+  - Graph steps, with their path, state, the route's targets and the node chosen next.
+  - `decisionReason` on calls and steps that wait: `approval_required`, or `outcome_unknown` after a crash.
+  - Nested approvals, with the agent or graph that asked.
+  - Fallbacks, with the reason for leaving each model, and the model of each attempt.
+  - Each model call's cost and price, and each run's total.
+  - Run events gain `step_started` and `step_finished`, and, from the server, `id`, `text` and `reasoning`.
+
+  ## Testing
+
+  - The run store contract crashes and resumes nested agents, a graph with a loop and parallel branches, and a graph used as a tool, at every journal write.
+  - Journals written by 0.1.0 are loaded, exported and resumed in the build, and new run records are checked against the 0.1.0 schemas.
+
+  ## Upgrading from 0.1.0
+
+  Change the BOM's version to `0.1.1`. Nothing else is needed:
+
+  - Every 0.1.0 API still works. New record components, such as `Limits.maxCost` and `PendingDecision.askedBy`, come with constructors that keep the 0.1.0 signatures.
+  - Runs paused or interrupted under 0.1.0 resume under 0.1.1.
+  - Readers of 0.1.0 run records, events and run graphs keep working. The formats are still versioned `0.1-draft`, and only gained fields.
+
+  One behaviour changed on purpose: `agent.asTool(...)` no longer throws `IllegalStateException` for an agent that requires approval.
+
+  ## Known limitations
+
+  - The Claude, OpenAI, Gemini and Hugging Face contract tests still replay responses written from each API's documentation, not recorded from the live services.
+  - The server has had an internal security review, whose findings are fixed, but no independent one yet.
+  - Only one server process can use a run store at a time.
+  - The Grafana Cloud Collector setup hasn't been tried against a live account.
+  - The Python client isn't on PyPI yet.
+  - Conversations aren't compacted: long runs are bounded by the model's context window and the run's limits.
+</Update>
+
 <Update label="0.1.0" description="16 December 2026" tags={["Release"]}>
   The first release, now on [Maven Central](https://central.sonatype.com/namespace/uk.appsthatmatter.langbraid). Add it with the BOM, `uk.appsthatmatter.langbraid:langbraid-bom:0.1.0`: see [Installation](/installation). The source is tagged [`0.1.0`](https://github.com/atmenterprise/langbraid/releases/tag/0.1.0) on GitHub.
 

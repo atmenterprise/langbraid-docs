@@ -18,9 +18,15 @@ langbraid/
 ├── langbraid-ollama/        Ollama
 ├── langbraid-huggingface/   Hugging Face
 ├── langbraid-postgres/      PostgreSQL run store
-├── langbraid-otel/          OpenTelemetry observer
+├── langbraid-otel/          OpenTelemetry observer and trace context
+├── langbraid-otel-setup/    Optional OTLP setup helper
+├── langbraid-mcp/           Tools from MCP servers
+├── langbraid-server/        HTTP API for agents and graphs
 ├── examples/                Runnable examples, never published
-├── spec/                    JSON Schemas and example files for the formats
+├── clients/python/          Python client for the server
+├── spec/                    JSON Schemas, OpenAPI, and shared examples and tests
+├── telemetry/               Tested OpenTelemetry Collector setups
+├── compat/                  Checks that 0.1.0 code still works
 ├── docs/                    Design documents and guides
 └── .github/workflows/       CI and release
 ```
@@ -38,10 +44,13 @@ flowchart BT
     hf[langbraid-huggingface] --> core
     pg[langbraid-postgres] --> core
     otel[langbraid-otel] --> core
+    otelsetup[langbraid-otel-setup] --> otel
+    mcp[langbraid-mcp] --> core
+    server[langbraid-server] --> core
     examples --> anthropic & openai & gemini & ollama & hf & pg & otel
 ```
 
-Provider, store and telemetry modules depend only on `langbraid-core`, and on `langbraid-test` for their tests. They never depend on each other.
+Provider, store, telemetry, MCP and server modules depend only on `langbraid-core`, and on `langbraid-test` for their tests. They never depend on each other, except `langbraid-otel-setup`, which builds on `langbraid-otel`.
 
 ## Packages
 
@@ -56,7 +65,10 @@ Each module has one root package, `uk.appsthatmatter.langbraid.<module>`, which 
 | `langbraid-ollama` | `…langbraid.ollama` | `OllamaModel` |
 | `langbraid-huggingface` | `…langbraid.huggingface` | `HuggingFaceModel` |
 | `langbraid-postgres` | `…langbraid.postgres` | `PostgresRunStore` |
-| `langbraid-otel` | `…langbraid.otel` | `OpenTelemetryObserver` |
+| `langbraid-otel` | `…langbraid.otel` | `OpenTelemetryObserver`, `TraceContext` |
+| `langbraid-otel-setup` | `…langbraid.otel.setup` | `OtlpTelemetry` |
+| `langbraid-mcp` | `…langbraid.mcp` | `McpServers` |
+| `langbraid-server` | `…langbraid.server` | `LangbraidServer`, and the `access` subpackage: `Authenticator`, `RunAccess`, `RunContext`, `Request`, `RunInfo` |
 | `langbraid-test` | `…langbraid.test` | `ScriptedModel`, `ScriptedReply`, and `contract`, `http` and `replay` subpackages |
 
 Implementation classes live in packages named `internal`. They aren't public API and can change in any release. Only each module's root package has a `package-info.java`.
@@ -68,9 +80,13 @@ Implementation classes live in packages named `internal`. They aren't public API
 | Unit tests | `src/test/java` of each module |
 | Provider contract tests | `*ContractTest` in each provider module, with cassettes in `src/test/resources/cassettes` |
 | Agent behaviour tests | `langbraid-test/src/test/java`, using `ScriptedModel` |
-| Architecture tests | `langbraid-core`'s `ArchitectureTest`: no package cycles, no internal or JSON library types in public signatures |
+| Architecture tests | `ArchitectureTest` in `langbraid-core`, `langbraid-mcp` and `langbraid-server`: no package cycles and no internal types in public signatures; in core, no JSON library types either |
 | Format tests | `langbraid-core`'s `SpecExamplesTest`, against the schemas in `spec/` |
-| Crash tests | `RunStoreContract`, run for each store |
+| Crash tests | `RunStoreContract`, run for each store: plain and nested agents, a graph with a loop and parallel branches, and a graph used as a tool |
+| Compatibility tests | `compat/run-v0.1.0.sh`, `StoredRunsFromV010Test`, and schema checks against `spec/compat/v0.1.0` |
+| Server and client tests | `LangbraidServerTest`, and `PythonClientTest`, which runs the Python client against a real server |
+| Cross-language tests | `PolyglotToolsTest` in `langbraid-mcp`; `CollectorSetupTest` and `CrossLanguageTraceTest` in `langbraid-otel-setup` |
+| Python tests | `clients/python/tests` and `spec/tests`, with the standard library only |
 
 ## Build files
 

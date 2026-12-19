@@ -5,7 +5,7 @@ icon: "shield-halved"
 ---
 
 <Note>
-  0.1.0 is the first release. LangBraid is pre-1.0, so minor releases can still change the public API.
+  The latest release is 0.1.1. LangBraid is pre-1.0, so minor releases can still change the public API.
 </Note>
 
 ## What is public
@@ -13,7 +13,7 @@ icon: "shield-halved"
 | Public | Not public |
 | --- | --- |
 | Classes in packages without `internal` in their name | Anything in an `internal` package |
-| The run record, run event and run graph JSON formats in `spec/` | The journal's `type` and `dataJson` contents |
+| The run record, run event, run graph and graph JSON formats, and the server's OpenAPI description, in `spec/` | The journal's `type` and `dataJson` contents |
 | The behaviour documented on this site and in the Javadoc | Log messages and exception message text |
 | The default prompt texts' *purpose* | The exact wording of the default prompts |
 
@@ -26,6 +26,16 @@ LangBraid uses `MAJOR.MINOR.PATCH` version numbers. While the major version is 0
 
 After the first release, CI is planned to compare the public API with the last release, so no change is accidental.
 
+### Compatibility checks
+
+From 0.1.1, every build checks that code and data from 0.1.0 still work:
+
+- `compat/run-v0.1.0.sh` builds the 0.1.0 examples and runs the 0.1.0 tests, unchanged, against the current code.
+- Journals written by 0.1.0, including paused and interrupted runs, are loaded, exported and resumed.
+- Exported run records, run graphs and events are checked against the 0.1.0 schemas, kept in `spec/compat/v0.1.0`.
+
+0.1.1 changed one behaviour on purpose: an agent that requires approval can now be used as a tool, where 0.1.0 refused it.
+
 All modules share one version. Use the BOM to keep them in step.
 
 ## JSON formats
@@ -34,7 +44,7 @@ Each format carries its version, such as `"version": "0.1-draft"`.
 
 - New fields, operation types, part types and event types can be added in any version. Readers must ignore what they don't know.
 - Removing or changing the meaning of a field needs a new format version.
-- In 0.1.0, the formats still carry `0.1-draft`. The JSON Schemas accept both `0.1-draft` and `0.1`, so a later release can drop the suffix without breaking readers that validate against them.
+- In 0.1.0 and 0.1.1, the formats still carry `0.1-draft`. The JSON Schemas accept both `0.1-draft` and `0.1`, so a later release can drop the suffix without breaking readers that validate against them.
 
 ## Journals
 

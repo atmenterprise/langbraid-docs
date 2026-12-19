@@ -94,6 +94,10 @@ Agent<String> writer = Agent.builder("writer")
         .build();
 ```
 
+## Fall back to another provider
+
+`FallbackModel.of(first, others...)` tries models in order. It moves to the next only when a model fails with a temporary error before sending any output. See [Fallback models and costs](/tutorials/fallback-and-costs).
+
 ## Another provider
 
 Any API can be added by implementing `ChatModel`. See [Custom model providers](/developer/custom-model-provider).

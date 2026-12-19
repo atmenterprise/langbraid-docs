@@ -6,7 +6,7 @@ icon: "chart-line"
 
 `langbraid-otel` provides `OpenTelemetryObserver`, which reports agent runs as OpenTelemetry traces and metrics. It depends only on the OpenTelemetry API: your application chooses the SDK and exporters.
 
-This page covers setup. For what is reported, see [Observability](/tutorials/observability).
+This page covers setting up the SDK yourself. For a helper that does it for you, tested Collector setups and traces across languages, see [Collectors and cross-language traces](/integrations/observability/collectors). For what is reported, see [Observability](/tutorials/observability).
 
 ## Install
 
@@ -112,5 +112,5 @@ Span names and attributes follow the OpenTelemetry [GenAI semantic conventions](
 | --- | --- |
 | No spans arrive | The exporter endpoint and protocol, and that the SDK is shut down or flushed before exit |
 | Spans arrive, but no prompt text | Content is off by default. Use `.withContent()`. |
-| A resumed run is a separate trace | Expected: resuming starts a new trace linked to the first |
+| A resumed run is a separate trace | Expected: resuming starts a new trace linked to the first, unless the resuming request carried a trace |
 | Errors in the logs, but runs succeed | Expected when the collector is down: telemetry never fails a run |

@@ -151,5 +151,5 @@ The journal stores a fingerprint of the agent's instructions, tools and output s
 
 ## Limitations
 
-- In v0.1.0, an agent [used as a tool](/tutorials/multi-agent) can't require approval itself. Nested runs that pause are planned for v0.2.0.
+- Before 0.1.1, an agent [used as a tool](/tutorials/multi-agent) couldn't require approval itself. From 0.1.1 it can, and its pause pauses the caller: see [Approval in nested runs](/tutorials/multi-agent#approval-in-nested-runs).
 - Two processes resuming the same run can't both continue: the second gets a `ConflictException`. See [Durable runs](/tutorials/durable-runs#one-writer-wins).

@@ -1,0 +1,110 @@
+---
+title: "MCP servers"
+description: "Give agents the tools of MCP servers written in any language, with allow-lists, effect ratings and approval."
+icon: "plug"
+---
+
+`langbraid-mcp` lets agents call the tools of [Model Context Protocol (MCP)](https://modelcontextprotocol.io) servers, through the official MCP Java SDK. A server can be written in any language. The repository has tools in Python, Go and Rust, which CI calls from a Java agent.
+
+`langbraid-mcp` is available from LangBraid 0.1.1.
+
+## Install
+
+<CodeGroup>
+```xml Maven
+<dependency>
+    <groupId>uk.appsthatmatter.langbraid</groupId>
+    <artifactId>langbraid-mcp</artifactId>
+</dependency>
+```
+
+```kotlin Gradle
+implementation("uk.appsthatmatter.langbraid:langbraid-mcp")
+```
+</CodeGroup>
+
+## Connect to servers
+
+```java
+try (McpServers mcp = McpServers.builder()
+        .stdio("files", "uvx", "my-file-server")
+        .http("tickets", URI.create("https://tickets.example.com/mcp"))
+        .allow("tickets", "search_tickets", "get_ticket", "close_ticket")
+        .rate("tickets", "search_tickets", ToolEffect.READ_ONLY)
+        .rate("tickets", "get_ticket", ToolEffect.READ_ONLY)
+        .build()) {
+    Agent<String> agent = Agent.builder("support")
+            .model(model)
+            .tools(mcp.tools("tickets"))
+            .requireApproval("close_ticket")
+            .build();
+}
+```
+
+| Method | Adds |
+| --- | --- |
+| `stdio(name, command, args...)` | A server started as a child process, and stopped when `McpServers` is closed |
+| `stdio(name, command, environment)` | The same, with the command as a list and its environment variables |
+| `http(name, uri)` | A server reached over streamable HTTP |
+
+Each server is connected when its tools are first asked for. Close `McpServers` when your application stops.
+
+## Which tools an agent gets
+
+<Steps>
+  <Step title="Only allowed tools">
+    `allow(server, tools...)` names the tools agents may call. Other tools of the server are never offered. Asking for a server's tools fails if an allowed tool is missing.
+  </Step>
+  <Step title="Side effects unless you rate them">
+    Every MCP tool is a `SIDE_EFFECT`, so a run that crashed while it was running asks a person before running it again. `rate(server, tool, effect)` gives a tool your application's rating. What a server says about its own tools, such as a read-only hint, changes nothing.
+  </Step>
+  <Step title="The server's description and schema">
+    The model sees the description and input schema the server gives. They are part of the agent's definition. If either changes while a run is paused, the run resumes only with `RunOptions.defaults().allowingChangedAgent()`.
+  </Step>
+</Steps>
+
+Approval works as for any tool: list the tool's name in `requireApproval`. See [Approvals](/tutorials/approvals).
+
+## Listing tools
+
+| Method | Lists the tools |
+| --- | --- |
+| `mcp.tools(server)` | Once, when you call it |
+| `mcp.toolProvider(server)` | Again when each run starts. Pass it to `AgentBuilder.toolProvider`. |
+
+## Results
+
+- A result that the server marks as an error is reported to the model as an error.
+- Text content is passed on.
+- Other content is described by its type, such as `[image content]`.
+
+## Traces in tool calls
+
+`callMeta(supplier)` adds fields to the `_meta` of every tool call. The supplier is asked on the thread that calls the tool. To put a tool's own spans in the agent's trace, pass the trace as the MCP specification describes:
+
+```java
+McpServers.builder()
+        .callMeta(() -> TraceContext.inject(openTelemetry))
+```
+
+`TraceContext` is in `langbraid-otel`. The tool records spans only if it is instrumented. See [Collectors and cross-language traces](/integrations/observability/collectors#across-languages).
+
+## Protocol revisions
+
+The client speaks MCP `2026-07-28` with servers that support it, and otherwise the revision the server offers, such as `2025-11-25`. `mcp.protocolVersion(server)` says which was agreed.
+
+## Timeouts
+
+Each request to a server may take 60 seconds. Change it with `timeout(Duration)`.
+
+## Tools in other languages
+
+[`examples/mcp-tools`](https://github.com/atmenterprise/langbraid/tree/main/examples/mcp-tools) has three small MCP servers, each offering one tool over stdio. CI builds each one and calls it from a Java agent.
+
+| Language | Tool | SDK |
+| --- | --- | --- |
+| Python | `word_count` | [`mcp`](https://pypi.org/project/mcp/) |
+| Go | `sha256` | [`github.com/modelcontextprotocol/go-sdk`](https://github.com/modelcontextprotocol/go-sdk) |
+| Rust | `reverse` | [`rmcp`](https://crates.io/crates/rmcp) |
+
+Each tool says it only reads. LangBraid ignores that: each is a `SIDE_EFFECT` unless your application rates it with `rate(...)`.

@@ -35,7 +35,7 @@ In about 15 minutes you will build an agent that calls a tool, streams its answe
             <dependency>
                 <groupId>uk.appsthatmatter.langbraid</groupId>
                 <artifactId>langbraid-bom</artifactId>
-                <version>0.1.0</version>
+                <version>0.1.1</version>
                 <type>pom</type>
                 <scope>import</scope>
             </dependency>
@@ -57,7 +57,7 @@ In about 15 minutes you will build an agent that calls a tool, streams its answe
 
     ```kotlin Gradle (Kotlin)
     dependencies {
-        implementation(platform("uk.appsthatmatter.langbraid:langbraid-bom:0.1.0"))
+        implementation(platform("uk.appsthatmatter.langbraid:langbraid-bom:0.1.1"))
         implementation("uk.appsthatmatter.langbraid:langbraid-core")
         // or langbraid-anthropic, -openai, -gemini, -huggingface
         implementation("uk.appsthatmatter.langbraid:langbraid-ollama")

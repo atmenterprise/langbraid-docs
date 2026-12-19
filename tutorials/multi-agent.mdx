@@ -1,6 +1,6 @@
 ---
 title: "Multi-agent systems"
-description: "Use one agent as a tool of another, to split work between specialised agents."
+description: "Use one agent as a tool of another, to split work between specialised agents, including agents that pause for approval."
 icon: "diagram-project"
 ---
 
@@ -51,11 +51,35 @@ Different agents can use different models: a cheap, fast model for research and 
 - **Run records.** The tool call in the caller's record points to the nested run. The [run graph](/tutorials/run-records#run-graph) shows it as a child.
 - **Failures.** If the nested agent stops without an answer, the caller's model is told why, with the text from `Prompts.agentStopped`.
 
-## Limitations in v0.1.0
+## Approval in nested runs
 
-<Warning>
-  An agent used as a tool can't require approval for its own tools: `asTool` throws `IllegalStateException`. Put approvals on the outer agent's tools. Nested runs that can pause are planned for v0.2.0.
-</Warning>
+From LangBraid 0.1.1, an agent used as a tool can require approval for its own tools. When it pauses, the calling agent's run pauses too:
+
+```java
+Agent<String> publisher = Agent.builder("publisher")
+        .model(model)
+        .tools(publish)
+        .requireApproval("publish_note")
+        .build();
+
+Agent<String> editor = Agent.builder("editor")
+        .model(model)
+        .tools(publisher.asTool("Publish a finished note"))
+        .store(store)
+        .build();
+
+RunResult<String> result = editor.run("Write and publish a note about archiving");
+if (result instanceof RunResult.AwaitingDecision<String> waiting) {
+    PendingDecision call = waiting.pending().getFirst();
+    // call.toolName() is "publish_note", and call.askedBy() names the publisher agent
+    editor.resume(waiting.run(), List.of(call.approve("ann")));
+}
+```
+
+- `pending()` on the caller lists the nested agent's calls, with `askedBy` naming the agent or graph that asked.
+- Resuming the caller with decisions for them resumes the nested run.
+- This works however deep the agents are nested, and for [graphs used as tools](/tutorials/graphs#a-graph-as-a-tool).
+- A crash while a nested agent runs is handled as for any run: see [Durable runs](/tutorials/durable-runs).
 
 ## Patterns
 
@@ -73,4 +97,4 @@ Different agents can use different models: a cheap, fast model for research and 
 
 ## Explicit graphs
 
-v0.1.0 combines agents only by calling them as tools. A graph API, for steps and routes declared in advance, validated and drawn before they run, is planned for v0.2.0. See the [roadmap](/reference/roadmap).
+When you want to fix the order in advance rather than let a model choose, use a [graph](/tutorials/graphs). A graph runs agents and steps along edges and routes you declare. It is checked when it is built, can be drawn, and pauses and resumes like an agent.

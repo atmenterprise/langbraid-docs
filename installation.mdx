@@ -26,7 +26,7 @@ The bill of materials (BOM) keeps every LangBraid module on the same version. Im
         <dependency>
             <groupId>uk.appsthatmatter.langbraid</groupId>
             <artifactId>langbraid-bom</artifactId>
-            <version>0.1.0</version>
+            <version>0.1.1</version>
             <type>pom</type>
             <scope>import</scope>
         </dependency>
@@ -52,7 +52,7 @@ The bill of materials (BOM) keeps every LangBraid module on the same version. Im
 
 ```kotlin Gradle (Kotlin)
 dependencies {
-    implementation(platform("uk.appsthatmatter.langbraid:langbraid-bom:0.1.0"))
+    implementation(platform("uk.appsthatmatter.langbraid:langbraid-bom:0.1.1"))
     implementation("uk.appsthatmatter.langbraid:langbraid-core")
     implementation("uk.appsthatmatter.langbraid:langbraid-anthropic")
     testImplementation("uk.appsthatmatter.langbraid:langbraid-test")
@@ -61,7 +61,7 @@ dependencies {
 
 ```groovy Gradle (Groovy)
 dependencies {
-    implementation platform('uk.appsthatmatter.langbraid:langbraid-bom:0.1.0')
+    implementation platform('uk.appsthatmatter.langbraid:langbraid-bom:0.1.1')
     implementation 'uk.appsthatmatter.langbraid:langbraid-core'
     implementation 'uk.appsthatmatter.langbraid:langbraid-anthropic'
     testImplementation 'uk.appsthatmatter.langbraid:langbraid-test'
@@ -77,7 +77,7 @@ You always need `langbraid-core`. Add one module for each model provider you use
 
 | Module | Add it to | Extra dependencies |
 | --- | --- | --- |
-| `langbraid-core` | Build agents, tools, approvals and run records | SLF4J, Jackson |
+| `langbraid-core` | Build agents, [graphs](/tutorials/graphs), tools, approvals and run records | SLF4J, Jackson |
 | `langbraid-anthropic` | Use [Claude](/integrations/models/claude) | Anthropic Java SDK |
 | `langbraid-openai` | Use [OpenAI](/integrations/models/openai) | OpenAI Java SDK |
 | `langbraid-gemini` | Use [Gemini](/integrations/models/gemini) | Google Gen AI Java SDK |
@@ -85,6 +85,9 @@ You always need `langbraid-core`. Add one module for each model provider you use
 | `langbraid-huggingface` | Use [Hugging Face](/integrations/models/huggingface) | None |
 | `langbraid-postgres` | Keep runs in [PostgreSQL](/integrations/stores/postgres) | None. You supply the JDBC driver and `DataSource`. |
 | `langbraid-otel` | Send [OpenTelemetry](/integrations/observability/opentelemetry) traces and metrics | OpenTelemetry API |
+| `langbraid-otel-setup` | Set up [OTLP export](/integrations/observability/collectors) in a few lines | OpenTelemetry SDK and OTLP exporter |
+| `langbraid-mcp` | Use tools from [MCP servers](/integrations/tools/mcp) | MCP Java SDK |
+| `langbraid-server` | Serve agents and graphs over [HTTP](/integrations/server/http-server) | None |
 | `langbraid-test` | [Test agents](/tutorials/testing) offline | JUnit |
 
 See [Modules](/reference/modules) for what each module contains.

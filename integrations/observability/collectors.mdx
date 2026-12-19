@@ -1,0 +1,147 @@
+---
+title: "Collectors and cross-language traces"
+description: "Set up OTLP export with langbraid-otel-setup, send telemetry through a tested Collector setup, and follow one trace across languages."
+icon: "route"
+---
+
+The usual setup sends OTLP from your application to an [OpenTelemetry Collector](https://opentelemetry.io/docs/collector/), whose configuration decides where it goes. Changing or adding a destination then needs no change to your application.
+
+```text
+Java runtime  ─┐
+Python client ├── OTLP ── OpenTelemetry Collector ──┬── traces backend
+MCP tools  ───┘                                     ├── metrics backend
+                                                    └── any other destination
+```
+
+Everything on this page is available from LangBraid 0.1.1.
+
+## Set up the SDK
+
+`langbraid-otel-setup` is an optional helper. It sets up the OpenTelemetry SDK to send OTLP over gRPC or HTTP, and gives you an `OpenTelemetryObserver`. `langbraid-otel` itself still needs only the OpenTelemetry API.
+
+<CodeGroup>
+```xml Maven
+<dependency>
+    <groupId>uk.appsthatmatter.langbraid</groupId>
+    <artifactId>langbraid-otel-setup</artifactId>
+</dependency>
+```
+
+```kotlin Gradle
+implementation("uk.appsthatmatter.langbraid:langbraid-otel-setup")
+```
+</CodeGroup>
+
+```java
+try (OtlpTelemetry telemetry = OtlpTelemetry.builder()
+        .serviceName("orders")
+        .endpoint("https://collector.internal:4318")
+        .protocol(OtlpTelemetry.Protocol.HTTP)
+        .header("Authorization", "Bearer " + token)
+        .trustedCertificates(Path.of("/etc/ssl/collector-ca.pem"))
+        .sampleRatio(0.25)
+        .build()) {
+    Agent<String> agent = Agent.builder("writer")
+            .model(model)
+            .observer(telemetry.observer())
+            .build();
+}
+```
+
+| Builder method | Sets |
+| --- | --- |
+| `serviceName(String)` | The service name |
+| `endpoint(String)`, `protocol(Protocol)` | Where to send OTLP, over `GRPC` or `HTTP` |
+| `header(name, value)` | A header sent with every export, such as credentials |
+| `trustedCertificates(Path)` | The CA certificates to trust, as PEM |
+| `clientCertificate(key, certificate)` | Mutual TLS |
+| `sampleRatio(double)` | The share of new traces to keep. Traces from another process follow the caller's choice. |
+| `metricInterval(Duration)` | How often metrics are exported |
+| `alsoExportSpansTo(SpanExporter)` | Any other span exporter, as well as OTLP |
+| `property(name, value)` | Any other SDK setting |
+
+`telemetry.openTelemetry()` returns the SDK, for your own instrumentation and for `TraceContext`. Closing the helper sends what is left. `flush(Duration)` sends it without closing.
+
+### Configuration wins over code
+
+What the builder sets are defaults. The standard `OTEL_*` environment variables, and the matching `otel.*` system properties, take precedence. So operators can move telemetry to another endpoint, or add a second exporter with `OTEL_TRACES_EXPORTER=otlp,console`, without changing the application.
+
+## Tested Collector setups
+
+The repository's [`telemetry/`](https://github.com/atmenterprise/langbraid/tree/main/telemetry) folder has Collector setups, each with a `compose.yaml`:
+
+| Setup | Sends | Tested in CI |
+| --- | --- | --- |
+| `jaeger` | Traces to Jaeger | Yes, including one trace across languages |
+| `tempo-prometheus` | Traces to Grafana Tempo, metrics to Prometheus | Yes |
+| `redact-two-destinations` | Traces to Jaeger and Tempo, without prompt and tool content, or values that look like card numbers or API keys | Yes |
+| `grafana-cloud` | Traces and metrics to Grafana Cloud | Configuration validated only. Not yet tried against a Grafana Cloud account. |
+
+<Steps>
+  <Step title="Start a setup">
+    The Collector takes OTLP on `localhost:4317` (gRPC) and `localhost:4318` (HTTP).
+
+    ```bash
+    docker compose -f telemetry/jaeger/compose.yaml up -d
+    ```
+
+    Jaeger is then at `http://localhost:16686`.
+  </Step>
+  <Step title="Point your application at it">
+    ```java
+    OtlpTelemetry telemetry = OtlpTelemetry.builder()
+            .serviceName("orders")
+            .endpoint("http://localhost:4318")
+            .protocol(OtlpTelemetry.Protocol.HTTP)
+            .build();
+    ```
+
+    Or use the standard variables, which take precedence over the code:
+
+    ```bash
+    export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318
+    export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+    ```
+  </Step>
+</Steps>
+
+Adding a backend that takes OTLP needs only Collector configuration. LangBraid has no exporter for any vendor.
+
+<Note>
+  The Tempo setup keeps traces on local disk, in one process. It is for trying things out, not for production.
+</Note>
+
+## Across languages
+
+One trace can follow a request through other processes:
+
+| Hop | How the trace is passed on |
+| --- | --- |
+| Python client to server | The [Python client](/integrations/server/python-client) sends `traceparent` if OpenTelemetry is installed. The server's `runContext` makes it the run's parent. |
+| Agent to MCP tool | `McpServers.callMeta` adds the trace to each tool call's `_meta`, as the MCP specification describes. |
+
+`TraceContext`, in `langbraid-otel`, reads and writes trace context with your application's propagators:
+
+```java
+LangbraidServer.builder()
+        .runContext((request, segment) ->
+                TraceContext.extract(telemetry.openTelemetry(), request.headers()).wrap(segment))
+        // ...
+
+McpServers.builder()
+        .callMeta(() -> TraceContext.inject(telemetry.openTelemetry()))
+        // ...
+```
+
+Each tool records its own spans only if it is instrumented. [`examples/telemetry`](https://github.com/atmenterprise/langbraid/tree/main/examples/telemetry) has a Python client and an instrumented Python MCP tool. A CI test checks that Jaeger shows them in one trace with the Java agent, each span under its caller.
+
+### Resumed runs
+
+A resumed run normally starts a new trace, linked to the earlier one. When the request that resumes it, such as a client's decision, carries a trace, the resumed segment joins that trace instead. It is still linked to the earlier segments.
+
+## Related
+
+- [OpenTelemetry](/integrations/observability/opentelemetry): setting up `langbraid-otel` yourself
+- [Observability](/tutorials/observability): what is reported
+- [HTTP server](/integrations/server/http-server#traces)
+- [MCP servers](/integrations/tools/mcp#traces-in-tool-calls)

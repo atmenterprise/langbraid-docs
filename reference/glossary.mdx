@@ -36,8 +36,16 @@ icon: "book"
   What running a tool does to the world: `READ_ONLY`, `IDEMPOTENT` or `SIDE_EFFECT`. It decides what happens to the tool after a crash.
 </ResponseField>
 
+<ResponseField name="Fallback model">
+  A `FallbackModel`: models tried in order, moving to the next only after a temporary failure with no output. See [Fallback models and costs](/tutorials/fallback-and-costs).
+</ResponseField>
+
 <ResponseField name="Fingerprint">
-  A hash of an agent's instructions, tools and output schema, used to tell whether the agent changed while a run was paused.
+  A hash of an agent's instructions, tools and output schema, or of a graph's nodes, edges, route targets, approvals and state type. Used to tell whether the agent or graph changed while a run was paused.
+</ResponseField>
+
+<ResponseField name="Graph">
+  Agents and steps combined in a declared order, with edges, routes, loops and parallel branches, over a state record. See [Graphs](/tutorials/graphs).
 </ResponseField>
 
 <ResponseField name="Idempotency key">
@@ -53,15 +61,27 @@ icon: "book"
 </ResponseField>
 
 <ResponseField name="Limit">
-  A bound on a run: model calls, tokens, time or depth. A run that reaches one stops with `LimitReached`.
+  A bound on a run: model calls, tokens, time, depth, cost, or a graph's steps. A run that reaches one stops with `LimitReached`.
+</ResponseField>
+
+<ResponseField name="MCP">
+  The Model Context Protocol. `langbraid-mcp` offers the tools of MCP servers to agents. See [MCP servers](/integrations/tools/mcp).
 </ResponseField>
 
 <ResponseField name="Operation">
   A model call or a tool call in a run record.
 </ResponseField>
 
+<ResponseField name="Path">
+  Identifies one visit to a graph node within a run, such as `2:research/web/0:fetch`. It tells loops and branches apart.
+</ResponseField>
+
 <ResponseField name="Pending decision">
   A tool call that waits for a person, with the reason: `APPROVAL_REQUIRED` or `OUTCOME_UNKNOWN`.
+</ResponseField>
+
+<ResponseField name="Price">
+  What a model costs per million input and output tokens, supplied by your application in `Prices`. LangBraid uses it to record costs and enforce cost limits.
 </ResponseField>
 
 <ResponseField name="Provider data">
@@ -70,6 +90,10 @@ icon: "book"
 
 <ResponseField name="Repair">
   A message asking the model to correct an answer that didn't match the output type.
+</ResponseField>
+
+<ResponseField name="Route">
+  A way out of a graph node that chooses the next node from the state. It lists every target it can choose.
 </ResponseField>
 
 <ResponseField name="Run">
@@ -94,6 +118,10 @@ icon: "book"
 
 <ResponseField name="Segment">
   One stretch of a run between starting or resuming and ending or pausing. Each segment has its own trace.
+</ResponseField>
+
+<ResponseField name="Step">
+  A graph node that runs your function. It declares an effect, like a tool. In a run record, each visit to any graph node is a `step` operation.
 </ResponseField>
 
 <ResponseField name="Timeline">

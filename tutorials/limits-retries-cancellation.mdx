@@ -24,6 +24,7 @@ Agent<String> agent = Agent.builder("researcher")
 | `maxTokens` | No limit | Input and output tokens |
 | `maxDuration` | 10 minutes | Elapsed time of the run |
 | `maxDepth` | 3 | Levels of agents called by other agents |
+| `maxCost` | No limit | What the run's model calls cost, in the currency of its [prices](/tutorials/fallback-and-costs#cost-limits) |
 
 `Limits.of(maxModelCalls, maxDuration)` is a shortcut for the two most common limits.
 
@@ -34,7 +35,7 @@ switch (agent.run(input)) {
 }
 ```
 
-`limit()` is one of `MODEL_CALLS`, `TOKENS`, `DURATION` or `DEPTH`.
+`limit()` is one of `MODEL_CALLS`, `TOKENS`, `DURATION`, `DEPTH`, `COST`, or `STEPS` for a [graph](/tutorials/graphs#what-build-checks) that took more than `maxSteps` steps.
 
 <Note>
   Tokens are checked before each model call, so one call can take a run past `maxTokens`. An answer that arrives in that call is still returned.

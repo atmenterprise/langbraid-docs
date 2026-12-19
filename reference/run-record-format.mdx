@@ -4,7 +4,7 @@ description: "The documented JSON format of an exported run: its sections, captu
 icon: "file-code"
 ---
 
-A run record is the complete, documented export of one run, for people and programs that need to explain it. Get one with `agent.runRecord(runId)` or `RunRecordExporter`, and write it with `record.toJson()`. See [Run records](/tutorials/run-records) for how to use them.
+A run record is the complete, documented export of one run, for people and programs that need to explain it. Get one with `agent.runRecord(runId)`, `graph.runRecord(runId)` or `RunRecordExporter`, and write it with `record.toJson()`. See [Run records](/tutorials/run-records) for how to use them.
 
 | | |
 | --- | --- |
@@ -13,7 +13,7 @@ A run record is the complete, documented export of one run, for people and progr
 | Schema | `spec/run-record.schema.json` (JSON Schema 2020-12) in the repository |
 
 <Note>
-  In LangBraid 0.1.0 the format is still versioned `0.1-draft`. Changes follow the [stability policy](/reference/stability).
+  In LangBraid 0.1.1 the format is still versioned `0.1-draft`. 0.1.1 only added fields, so readers of 0.1.0 records keep working. Changes follow the [stability policy](/reference/stability).
 </Note>
 
 ## Shape
@@ -32,7 +32,7 @@ A run record is the complete, documented export of one run, for people and progr
 | --- | --- |
 | `run` | Who ran, how it ended, when, its answer or error, its limit and total usage |
 | `conversation` | The instructions, tools and every message, in order |
-| `operations` | Every model call and tool call, ordered by start, with what caused each |
+| `operations` | Every model call, tool call and graph step, ordered by start, with what caused each |
 
 ## run
 
@@ -41,14 +41,17 @@ A run record is the complete, documented export of one run, for people and progr
 | `id` | string | The run ID |
 | `parentRunId`, `parentOperationId` | string | The run and tool call that started this run, for agents called as tools |
 | `agent.name` | string | The agent's name |
-| `agent.fingerprint` | string | A hash of the instructions, tools and output schema |
+| `agent.fingerprint` | string | A hash of the instructions, tools and output schema. For a graph, the graph's name and fingerprint. |
+| `graph.name` | string | Present when a graph ran instead of an agent. The operations are then its steps, and the conversation is empty. |
+| `input` | captured | The state a graph's run started with |
 | `status` | enum | `running`, `awaiting_decision`, `completed`, `limit_reached`, `failed`, `cancelled` |
 | `startedAt`, `endedAt` | date-time | |
 | `traceIds` | string[] | One per run segment, oldest first, if traced |
 | `output` | captured | The answer, as text or JSON |
 | `error` | captured | Why the run failed |
-| `limit` | object | `name`, `allowed` and `used`, when a limit was reached |
+| `limit` | object | `name`, `allowed` and `used`, when a limit was reached. For cost, in the currency of the prices. For duration, in milliseconds. |
 | `usage` | object | `inputTokens`, `outputTokens` |
+| `cost` | object | `amount` and `currency`: what the run's model calls cost, including those of the agents and graphs it called. Present when the agent has [prices](/tutorials/fallback-and-costs). |
 
 ## Captured values
 
@@ -88,12 +91,14 @@ Every operation has `id`, `type`, `status`, `startedAt`, an optional `endedAt`, 
 
 | Field | Meaning |
 | --- | --- |
-| `provider`, `model` | The model asked for |
+| `provider`, `model` | The model that answered, or the first model if none did |
 | `status` | `running`, `succeeded`, `failed`, `cancelled` |
 | `request.messageCount` | The call sent the instructions, the tools and this many messages from the start of the conversation |
 | `request.maxOutputTokens` | |
 | `request.outputSchema` | The JSON Schema the answer had to follow, if any |
-| `attempts` | Each attempt: `startedAt`, `endedAt`, `outcome`, `error` (captured), and `changedRequest` if an interceptor changed what was sent |
+| `attempts` | Each attempt: `startedAt`, `endedAt`, `outcome`, `error` (captured), `changedRequest` if an interceptor changed what was sent, and `provider` and `model` if it went to a fallback model |
+| `fallbacks` | Each move to another model, oldest first: `at`, `from`, `to` and `reason`, the error the model failed with before sending any output |
+| `cost` | `currency`, `amount`, `inputPerMillionTokens` and `outputPerMillionTokens`: what the response cost, and the price used |
 | `responseMessage` | Index of the response in `conversation.messages` |
 | `stopReason` | `complete`, `tool_calls`, `max_tokens`, `refused`, `other` |
 | `usage` | `inputTokens`, `outputTokens` |
@@ -110,8 +115,27 @@ Every operation has `id`, `type`, `status`, `startedAt`, an optional `endedAt`, 
 | `childRunId` | The run started by this call, if it called another agent |
 | `sources` | `title` and `uri` of each source the tool reported |
 | `decision` | `outcome` (`approved`, `rejected`, `arguments_replaced`), `decidedBy`, `decidedAt`, `reason` and `originalArguments` (both captured). Required when rejected. |
+| `decisionReason` | Why a decision was asked for: `approval_required`, or `outcome_unknown` when the run stopped while the tool ran |
 
 `interrupted` means the tool started but its process ended before it finished.
+
+### step
+
+A visit to a [graph](/tutorials/graphs#run-records) node.
+
+| Field | Meaning |
+| --- | --- |
+| `node` | The node visited |
+| `path` | Identifies the visit within the run, such as `3:research/web/0:search` |
+| `effect` | `read_only`, `idempotent` or `side_effect` |
+| `status` | `awaiting_decision`, `running`, `succeeded`, `failed`, `rejected`, `cancelled` |
+| `input`, `output` | Captured. The state the step received, and the state it returned. A rejected step returns the state it would have received. |
+| `next` | The node the graph went to next, or `END`. Required when succeeded or rejected. |
+| `route.targets` | Present if a route chose `next`: every target it could have chosen |
+| `childRunId` | The run of the agent this step ran |
+| `error` | Captured. Required when failed. |
+| `decision` | As for a tool call, with `originalInput` instead of `originalArguments` |
+| `decisionReason` | `approval_required` or `outcome_unknown` |
 
 ## Rules for readers
 
@@ -125,6 +149,10 @@ Every operation has `id`, `type`, `status`, `startedAt`, an optional `endedAt`, 
 | Format | Get it with | Schema |
 | --- | --- | --- |
 | Run events | `RunEventJson.write(event)` | `spec/run-event.schema.json`. See [Run events](/reference/run-events#json-format). |
-| Run graph | `RunGraph.of(record).toJson()` | `spec/run-graph.schema.json`: `nodes` (`id`, `type`, `label`, `status`, `childRunId`) and `edges` (`from`, `to`) |
+| Run graph | `RunGraph.of(record).toJson()` | `spec/run-graph.schema.json`: `nodes` (`id`, `type`, `label`, `status`, `childRunId`, and `fellBackFrom`, `cost`, `next` and `routeTargets` where they apply) and `edges` (`from`, `to`) |
+| Graph definition | `graph.toJson()` | `spec/graph.schema.json` |
+| Server API | A running server's `/v1/openapi.json` | `spec/server.openapi.json`. See [HTTP server](/integrations/server/http-server). |
+
+The 0.1.0 schemas are kept in `spec/compat/v0.1.0`. The build checks every exported record against them too.
 
 Each schema comes with `valid-` and `invalid-` example files in `spec/examples/`, which LangBraid's build checks. Use them to test your own readers.

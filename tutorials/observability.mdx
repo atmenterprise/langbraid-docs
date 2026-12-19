@@ -45,6 +45,7 @@ flowchart TD
 | A model call | `chat <model>` | The run |
 | A tool call | `execute_tool <tool>` | The run |
 | A nested agent | `invoke_agent <agent>` | The tool call that started it |
+| A [graph](/tutorials/graphs) step | `execute_tool <node>` | The graph's run. Steps are reported as tool calls. |
 
 Attributes follow the OpenTelemetry GenAI semantic conventions, such as `gen_ai.request.model` and `gen_ai.usage.input_tokens`.
 
@@ -73,6 +74,12 @@ OpenTelemetryObserver.create(openTelemetry).withContent()
 ## Paused and resumed runs
 
 A run that waits for approval ends its span. Resuming starts a new trace, linked to the previous one, so no span stays open for days.
+
+If the request that resumes the run carries a trace from another process, such as a decision sent through the [HTTP server](/integrations/server/http-server#traces), the resumed segment joins that trace instead. It is still linked to the earlier segments.
+
+## Collectors and other languages
+
+To set up OTLP export in a few lines, send telemetry through a tested Collector setup, or follow one trace from a Python client through a Java agent to an MCP tool, see [Collectors and cross-language traces](/integrations/observability/collectors).
 
 ## From a trace to a run record
 

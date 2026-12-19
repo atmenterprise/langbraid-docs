@@ -1,0 +1,89 @@
+---
+title: "Fallback models and costs"
+description: "Fall back to another model when one is unavailable, record what each model call cost, and stop a run before it costs too much."
+icon: "coins"
+---
+
+Both features are in `langbraid-core`, from LangBraid 0.1.1.
+
+## Fallback models
+
+`FallbackModel` tries models in order. It moves to the next one only when a model fails with a temporary error before sending any output, so an answer never mixes output from two models.
+
+```java
+ChatModel model = FallbackModel.of(
+        ClaudeModel.builder("claude-opus-5-5").build(),
+        OpenAiModel.builder("gpt-5.2").build());
+
+Agent<String> agent = Agent.builder("support")
+        .model(model)
+        .build();
+```
+
+| Failure | What happens |
+| --- | --- |
+| A temporary error before any output, such as a rate limit or server error | The next model is tried |
+| A temporary error after output has started | The attempt ends. The agent's [`RetryPolicy`](/tutorials/limits-retries-cancellation#retries) starts again with the first model. |
+| A permanent error, such as a bad request | The call fails. It is never passed to the next model. |
+
+The fallback offers only the [capabilities](/integrations/models/overview) that every model has. So if one model lacks `TOOLS`, an agent with tools fails to build.
+
+### In the run record
+
+The run record shows each move: the model left, the model tried next, and the error that was the reason. Each attempt sent to a fallback names its model. The call's `provider` and `model` are those of the model that answered. See [Run record format](/reference/run-record-format#model_call).
+
+## Prices
+
+LangBraid doesn't know what models cost, so your application supplies prices:
+
+```java
+Prices prices = Prices.builder("USD")
+        .price("anthropic", "claude-opus-5-5", Price.perMillionTokens("5", "25"))
+        .price("openai", "gpt-5.2", Price.perMillionTokens("1.75", "14"))
+        .build();
+
+Agent<String> agent = Agent.builder("researcher")
+        .model(model)
+        .prices(prices)
+        .build();
+```
+
+<Warning>
+  The prices above are only an example. Check your provider's current prices, and keep them up to date in your configuration.
+</Warning>
+
+- Prices are matched by the provider and model names that `model.info()` gives.
+- `Price.perMillionTokens(input, output)` takes the prices as decimal strings.
+- All prices in one `Prices` share its currency.
+
+With prices, the run record shows each model call's cost and the price it was calculated with, and the run's total. The total includes the agents and graphs the run called. An agent called as a tool uses its caller's prices unless it has its own.
+
+## Cost limits
+
+```java
+Agent<String> agent = Agent.builder("researcher")
+        .model(model)
+        .prices(prices)
+        .limits(Limits.defaults().withMaxCost("2.50"))
+        .build();
+```
+
+The limit is in the currency of the prices. When it would be passed, the run ends with `RunResult.LimitReached` and `Limit.COST`.
+
+How the limit is checked:
+
+1. Before each call, the run reserves what the call could cost: its input, estimated at four characters a token, and `maxOutputTokens` of output.
+2. The call isn't made if that could take the run, or any run that called it, past its limit.
+3. When the call ends, its reservation is released and its real cost is counted.
+
+<Note>
+  The input estimate can be low, so a run can go slightly past its limit.
+</Note>
+
+A cost limit needs a price for every model the agent may call, fallbacks included. `build()` throws `IllegalArgumentException` otherwise.
+
+## Related
+
+- [Limits, retries and cancellation](/tutorials/limits-retries-cancellation)
+- [Model providers](/integrations/models/overview)
+- [Run records](/tutorials/run-records)

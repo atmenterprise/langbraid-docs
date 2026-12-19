@@ -1,0 +1,97 @@
+---
+title: "Python client"
+description: "Start, stream, approve and inspect LangBraid runs from Python, with sync and async clients and no dependencies."
+icon: "python"
+---
+
+The Python client talks to a [LangBraid server](/integrations/server/http-server). It starts agent and graph runs, streams them, makes decisions and reads run records. The agents run in the Java application: the client never runs them itself.
+
+It needs Python 3.10 or later, and nothing else.
+
+## Install
+
+The client isn't on PyPI yet. Install it from the repository:
+
+```bash
+pip install "git+https://github.com/atmenterprise/langbraid@0.1.1#subdirectory=clients/python"
+```
+
+## Use it
+
+```python
+from langbraid import Client
+
+client = Client("https://agents.example.com", token=token)
+
+run = client.start("orders", {"item": "tea", "draft": "", "notes": []},
+                   idempotency_key="order-42")
+
+stream = client.events(run["id"])
+for event in stream:
+    if event.type == "text_delta":
+        print(event.data["text"], end="")
+print(stream.texts.by_operation)  # the whole text of each message
+
+if stream.run["status"] == "awaiting_decision":
+    call = stream.run["pending"][0]
+    client.approve(run["id"], call["callId"], reason="Looks right")
+    client.wait(run["id"])
+
+record = client.record(run["id"])
+```
+
+## Methods
+
+| Method | Does |
+| --- | --- |
+| `targets()` | Lists the agents and graphs you can start |
+| `start(target, input, idempotency_key=None)` | Starts a run |
+| `get(run_id)` | Returns the run's status |
+| `wait(run_id, timeout=60.0)` | Waits until the run stops running |
+| `events(run_id, after=None)` | Streams the run's events |
+| `pending(run_id)` | Lists the calls that wait for a decision |
+| `approve`, `reject`, `replace_arguments` | Decides on one call |
+| `decide(run_id, decisions)` | Sends several decisions at once |
+| `resume(run_id)`, `cancel(run_id)` | Continues an interrupted run, or cancels one |
+| `record(run_id)`, `timeline(run_id)`, `run_graph(run_id, mermaid=False)` | Reads the run record, timeline or run graph |
+
+## How it behaves
+
+- **Starting** makes an idempotency key if you give none. It retries a start whose answer was lost with the same key, so the run starts once. Pass your own key to retry across processes.
+- **Streams** reconnect from the last event received when a connection drops, and end when the run stops running. `stream.run` is then the run's status.
+- **Unknown events** are passed on. Ignore the types you don't need.
+- **Text** adds up in `stream.texts`. A `text` event replaces the deltas of its message, so text isn't doubled after a reconnect.
+- **Traces.** If OpenTelemetry is installed, each request carries the current span's `traceparent`, so the server's run joins your trace.
+
+## Safety
+
+- The client follows no redirects, because it would send the token on with them.
+- It refuses to send a token over plain HTTP, except to the local machine, unless you pass `allow_insecure=True`.
+
+## Errors
+
+Errors are exceptions, all subclasses of `LangbraidError`:
+
+| Exception | When |
+| --- | --- |
+| `NotFound` | No such run, or not yours to see |
+| `Forbidden` | You may see the run, but not do this |
+| `Conflict` | For example, a decision made twice |
+| `Unauthenticated` | The token is missing or not accepted |
+
+## asyncio
+
+`AsyncClient` has the same methods as coroutines, and `async for` over its streams:
+
+```python
+from langbraid import AsyncClient
+
+async with AsyncClient(url, token=token) as client:
+    run = await client.start("support", "My order hasn't arrived")
+    async for event in client.events(run["id"]):
+        ...
+```
+
+## Other languages
+
+Any language with an HTTP client can use the server. Generate a client from [`spec/server.openapi.json`](https://github.com/atmenterprise/langbraid/blob/main/spec/server.openapi.json), and test its stream handling against the examples in [`spec/streams`](https://github.com/atmenterprise/langbraid/tree/main/spec/streams). Go and Rust clients are on the [roadmap](/reference/roadmap).

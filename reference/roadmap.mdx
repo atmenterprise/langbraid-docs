@@ -1,6 +1,6 @@
 ---
 title: "Roadmap"
-description: "What is planned for LangBraid after 0.1.0: agent graphs, MCP tools, a server, a Python client and more."
+description: "What is planned for LangBraid after 0.1.1: context budgets, skills, retrieval, memory and more MCP."
 icon: "road"
 ---
 
@@ -10,54 +10,48 @@ icon: "road"
 
 ## 0.1.0 (released): one dependable agent you can observe
 
-Everything described on this site: single agents, tools, typed output, streaming, approvals, crash-safe resume, agents as tools, run records, OpenTelemetry, and five model providers. Released on 16 December 2026, and on Maven Central. The Claude, OpenAI, Gemini and Hugging Face contract tests still need recording against the live services.
+Single agents, tools, typed output, streaming, approvals, crash-safe resume, agents as tools, run records, OpenTelemetry, and five model providers. Released on 16 December 2026, and on Maven Central. The Claude, OpenAI, Gemini and Hugging Face contract tests still need recording against the live services.
 
-## 0.2.0: many agents, from any language
+## 0.1.1 (released): many agents, from any language
+
+Agent graphs, nested approval, model fallback, cost limits, MCP tools, the HTTP server, the Python client, tested Collector setups and traces across languages. See the [release notes](/reference/release-notes).
+
+## 0.1.2: agent-native at scale
+
+Give agents skills, retrieval, memory, many tools and MCP servers, keep each model call's context within a budget, and still explain, pause and resume every run. Every decision about what the model sees will be journaled, explainable afterwards, and kept across a resume.
 
 <AccordionGroup>
-  <Accordion title="Agent graphs" icon="diagram-project">
-    Combine steps and agents with routes, loops and parallel branches, over an immutable state record. Every possible route is declared, and a graph fails to build if a step can't be reached or a loop has no limit. Graphs pause, resume after a crash, and can be used as tools, like agents.
-
-    ```java
-    Graph<Review> graph = Graph.builder("review", Review.class)
-            .agent("write", writer, review -> review.prompt(), (review, text) -> review.withDraft(text))
-            .step("check", ToolEffect.READ_ONLY, review -> check(review))
-            .start("write")
-            .edge("write", "check")
-            .route("check", review -> review.accepted() ? Graph.END : "write", "write", Graph.END)
-            .maxSteps(10)
-            .build();
-    ```
-
-    *Proposed API. It may change.*
+  <Accordion title="Context engineering" icon="layer-group">
+    A context budget for each model call, references for tool results too large to send whole, compaction in segments, and the context of each call in the run record.
   </Accordion>
-  <Accordion title="MCP tools" icon="plug">
-    `langbraid-mcp` connects to local and HTTP MCP servers. Tools must be allow-listed, and are `SIDE_EFFECT` unless the application says otherwise. A paused run won't resume if a tool's description or schema changed, unless allowed.
+  <Accordion title="Skills" icon="book">
+    A skill type, skill folders, skills loaded on demand, and skills in the agent's fingerprint.
   </Accordion>
-  <Accordion title="Stronger agents" icon="robot">
-    Approval inside agents called as tools, falling back to another model, and cost limits.
+  <Accordion title="More MCP" icon="plug">
+    Resources and prompts, shared connections, list changes, OAuth, and LangBraid agents served over MCP.
   </Accordion>
-  <Accordion title="Server and Python client" icon="server">
-    `langbraid-server` exposes agents and graphs over HTTP: start, read, cancel and resume runs, stream events with reconnect, and submit decisions. A Python client uses it, without reimplementing the agent loop. The server refuses to start without authentication unless bound to the local machine.
+  <Accordion title="Tool calls at scale" icon="wrench">
+    Tool selection for each call, concurrency and rate limits, timeouts and a result cache.
   </Accordion>
-  <Accordion title="Telemetry collectors" icon="chart-line">
-    Tested OpenTelemetry Collector setups for Jaeger, Grafana Tempo with Prometheus, and a hosted backend, with traces that cross languages.
+  <Accordion title="Retrieval and memory" icon="database">
+    `Retriever` and `EmbeddingModel` interfaces with a pgvector adapter, and a `MemoryStore` used through tools. Each retrieval and memory read is recorded as evidence.
   </Accordion>
-  <Accordion title="Richer run records" icon="file-lines">
-    Graph routes, nested approvals, fallbacks and costs.
+  <Accordion title="Runtime" icon="gauge">
+    A faster PostgreSQL journal, resume by segment, retention and benchmarks.
   </Accordion>
 </AccordionGroup>
+
+*Planned API. It may change.*
 
 ## Later
 
 - Go and Rust clients.
 - A Spring Boot starter.
-- Conversation storage with context compaction.
 - A Claude Code runtime for a developer's own local use, if distributing it is confirmed as allowed.
 
 ## Not planned
 
-- Vector stores, document loaders or a retrieval pipeline. Search is a tool your application supplies.
+- Document loaders beyond plain text and Markdown, adapters for many vector databases, or ETL and bulk data processing.
 - Image, audio or video generation.
-- A managed cloud service, scheduler or user interface.
+- A hosted service, scheduler, user interface or visual graph editor.
 - Matching other frameworks' number of integrations.
