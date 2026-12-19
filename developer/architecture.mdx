@@ -6,8 +6,16 @@ icon: "sitemap"
 
 This section is for people who extend LangBraid, contribute to it, or want to know how it works before relying on it.
 
+## How LangBraid connects
+
+<Frame caption="LangBraid is a library embedded in your Java service. Java code calls it directly, and other languages call it through the HTTP server. Solid boxes work today. Dashed boxes are planned: serving agents over MCP, retrieval and memory, and context budgets and skills.">
+  <img src="/images/architecture.svg" alt="LangBraid architecture. Java applications embed LangBraid, other languages reach it over HTTP through langbraid-server, and MCP hosts will reach it over MCP. LangBraid asks people for approvals, calls Claude, OpenAI, Gemini, Ollama and Hugging Face through their own SDKs or APIs, and calls Java tools, other agents and MCP servers. It writes its journal to PostgreSQL or memory, sends OpenTelemetry traces to Jaeger, Tempo or any OTLP backend, and is tested with scripted and recorded models." />
+</Frame>
+
+## Inside the library
+
 <Frame caption="The application calls an agent. The agent loop calls models and tools through interceptors, writes every step to the journal, and reports events, telemetry and run records.">
-  <img src="/images/architecture.svg" alt="LangBraid architecture diagram" />
+  <img src="/images/agent-loop.svg" alt="Inside LangBraid: application, agent, agent loop, models, tools, journal, events, telemetry and run records" />
 </Frame>
 
 ## Layers
@@ -20,6 +28,9 @@ This section is for people who extend LangBraid, contribute to it, or want to kn
 | Journal | The append-only record that resume reads | `core.internal.journal`, through a `RunStore` |
 | Run record | The documented, versioned export of a run | `core.record` |
 | Provider modules | Translate LangBraid's messages to and from each provider's API | `langbraid-anthropic`, `-openai`, `-gemini`, `-ollama`, `-huggingface` |
+| Graphs | Run agents and steps along declared edges and routes, on the same journal | `core.agent` (`Graph`), `core.internal.engine` |
+| MCP | Offers MCP servers' tools as LangBraid tools | `langbraid-mcp` |
+| Server | Serves agents and graphs over HTTP, keeping owners, idempotency keys and events in a run store | `langbraid-server` |
 
 ## Design rules
 

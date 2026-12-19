@@ -50,7 +50,7 @@ String answer = agent.call("What is the weather in Leeds?");
   <Card title="Observable" icon="chart-line" href="/tutorials/observability">
     OpenTelemetry traces and metrics, sent to any collector or backend, in one trace across languages.
   </Card>
-  <Card title="Any language" icon="globe" href="/integrations/server/http-server">
+  <Card title="Any language" icon="globe" href="/tutorials/server">
     Tools from MCP servers in any language. An HTTP server and a Python client to run agents from elsewhere.
   </Card>
   <Card title="Fallback and costs" icon="coins" href="/tutorials/fallback-and-costs">
@@ -63,9 +63,11 @@ String answer = agent.call("What is the weather in Leeds?");
 
 ## How it fits together
 
-<Frame caption="Your application calls an agent. The agent loop calls models and tools, writes every step to the journal, and reports events, telemetry and run records.">
-  <img src="/images/architecture.svg" alt="LangBraid architecture: application, agent, agent loop, models, tools, journal, events, telemetry and run records" />
+<Frame caption="LangBraid is a library embedded in your Java service. Java code calls it directly, and other languages call it through the HTTP server. Solid boxes work today. Dashed boxes are planned: serving agents over MCP, retrieval and memory, and context budgets and skills.">
+  <img src="/images/architecture.svg" alt="LangBraid architecture. Java applications embed LangBraid, other languages reach it over HTTP through langbraid-server, and MCP hosts will reach it over MCP. LangBraid asks people for approvals, calls Claude, OpenAI, Gemini, Ollama and Hugging Face through their own SDKs or APIs, and calls Java tools, other agents and MCP servers. It writes its journal to PostgreSQL or memory, sends OpenTelemetry traces to Jaeger, Tempo or any OTLP backend, and is tested with scripted and recorded models." />
 </Frame>
+
+See the [roadmap](/reference/roadmap) for the planned parts.
 
 Read [Core concepts](/concepts) for the vocabulary, or the [architecture](/developer/architecture) for the details.
 

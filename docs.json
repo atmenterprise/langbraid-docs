@@ -70,6 +70,7 @@
               "tutorials/durable-runs",
               "tutorials/multi-agent",
               "tutorials/graphs",
+              "tutorials/server",
               "tutorials/limits-retries-cancellation",
               "tutorials/fallback-and-costs",
               "tutorials/interceptors",
@@ -178,7 +179,8 @@
               "reference/agent-builder",
               "reference/run-events",
               "reference/results-and-errors",
-              "reference/configuration"
+              "reference/configuration",
+              "reference/server-api"
             ]
           },
           {

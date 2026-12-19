@@ -1,0 +1,172 @@
+---
+title: "Serve agents over HTTP"
+description: "Put an agent behind langbraid-server, then start, stream, approve and inspect its runs with curl or Python."
+icon: "server"
+---
+
+`langbraid-server` serves your agents and graphs over HTTP. Your agents keep running in Java, and any program that speaks HTTP can start runs, follow them, approve calls and read run records. This tutorial serves one agent and drives it with `curl` and with the Python client.
+
+For every option, see [HTTP server](/integrations/server/http-server). For every endpoint, see [Server API](/reference/server-api).
+
+## What you build
+
+```mermaid
+sequenceDiagram
+    participant C as Client (curl or Python)
+    participant S as langbraid-server
+    participant A as Agent (Java)
+    C->>S: POST /v1/runs
+    S->>A: run(input)
+    A-->>S: events
+    S-->>C: GET /v1/runs/{id}/events (server-sent events)
+    A-->>S: paused: save_note needs approval
+    C->>S: POST /v1/runs/{id}/decisions
+    S->>A: resume(decisions)
+    C->>S: GET /v1/runs/{id}/record
+```
+
+<Steps>
+  <Step title="Add the module">
+    <CodeGroup>
+    ```xml Maven
+    <dependency>
+        <groupId>uk.appsthatmatter.langbraid</groupId>
+        <artifactId>langbraid-server</artifactId>
+    </dependency>
+    ```
+
+    ```kotlin Gradle
+    implementation("uk.appsthatmatter.langbraid:langbraid-server")
+    ```
+    </CodeGroup>
+
+    The version comes from the BOM: see [Installation](/installation).
+  </Step>
+  <Step title="Serve an agent">
+    This agent writes notes, and asks before it saves one:
+
+    ```java
+    record Note(String title, String body) {}
+
+    Tool save = Tools.of("save_note", "Save a note.", Note.class, ToolEffect.SIDE_EFFECT,
+            (note, context) -> "Saved " + note.title());
+
+    Agent<String> writer = Agent.builder("writer")
+            .model(OllamaModel.builder("qwen3:1.7b").build())
+            .instructions("Write a short note and save it.")
+            .tools(save)
+            .requireApproval("save_note")
+            .build();
+
+    LangbraidServer server = LangbraidServer.builder()
+            .agent(writer)
+            .authenticator(Authenticator.tokens(Map.of(System.getenv("WRITER_TOKEN"), "ann")))
+            .bind("127.0.0.1", 8080)
+            .start();
+    ```
+
+    - Clients refer to the agent by its name, `writer`.
+    - `Authenticator.tokens` maps fixed tokens to users. In production, use `Authenticator.bearer(...)` and check tokens with your own identity system.
+    - Without `store(...)`, the server keeps runs in memory. Pass a [`PostgresRunStore`](/integrations/stores/postgres) so runs, retries and decisions survive a restart.
+  </Step>
+  <Step title="Start a run">
+    ```bash
+    export TOKEN=...   # the value of WRITER_TOKEN
+
+    curl -s http://127.0.0.1:8080/v1/runs \
+      -H "Authorization: Bearer $TOKEN" \
+      -H "Content-Type: application/json" \
+      -H "Idempotency-Key: note-1" \
+      -d '{"target": "writer", "input": "A note about archiving"}'
+    ```
+
+    The answer is the run, with status 201:
+
+    ```json
+    {"id": "run-...", "target": "writer", "status": "running"}
+    ```
+
+    Sending the same request with the same `Idempotency-Key` again returns the same run, so retrying is safe.
+  </Step>
+  <Step title="Follow its events">
+    ```bash
+    curl -N http://127.0.0.1:8080/v1/runs/$RUN_ID/events \
+      -H "Authorization: Bearer $TOKEN"
+    ```
+
+    Events arrive as server-sent events, in the [run event format](/reference/run-events#json-format). The stream ends with an `end` event, whose data is the run. Here the run pauses, so its status is `awaiting_decision` and `pending` lists the call:
+
+    ```json
+    {"id": "run-...", "target": "writer", "status": "awaiting_decision",
+     "pending": [{"callId": "3", "tool": "save_note",
+                  "arguments": {"title": "Archiving", "body": "..."},
+                  "reason": "approval_required"}]}
+    ```
+
+    If the connection drops, reconnect with the last event ID in `Last-Event-ID`. Nothing is lost or repeated, and disconnecting never cancels the run.
+  </Step>
+  <Step title="Approve the call">
+    ```bash
+    curl -s http://127.0.0.1:8080/v1/runs/$RUN_ID/decisions \
+      -H "Authorization: Bearer $TOKEN" \
+      -H "Content-Type: application/json" \
+      -d '{"decisions": [{"callId": "3", "outcome": "approve"}]}'
+    ```
+
+    The run continues. The server records `ann`, the authenticated user, as the person who approved. Use `reject` with a `reason` to tell the model why, or `replace_arguments` with `arguments` to change what runs.
+  </Step>
+  <Step title="Read what happened">
+    ```bash
+    curl -s http://127.0.0.1:8080/v1/runs/$RUN_ID/timeline -H "Authorization: Bearer $TOKEN"
+    curl -s http://127.0.0.1:8080/v1/runs/$RUN_ID/record   -H "Authorization: Bearer $TOKEN"
+    ```
+
+    The timeline is text for people. The record is the [run record](/reference/run-record-format) as JSON.
+  </Step>
+</Steps>
+
+## The same from Python
+
+The [Python client](/integrations/server/python-client) does all of this, and reconnects streams for you:
+
+```python
+import os
+from langbraid import Client
+
+client = Client("http://127.0.0.1:8080", token=os.environ["TOKEN"])
+
+run = client.start("writer", "A note about archiving", idempotency_key="note-1")
+
+stream = client.events(run["id"])
+for event in stream:
+    if event.type == "text_delta":
+        print(event.data["text"], end="")
+
+if stream.run["status"] == "awaiting_decision":
+    call = stream.run["pending"][0]
+    client.approve(run["id"], call["callId"])
+    client.wait(run["id"])
+
+print(client.timeline(run["id"]))
+```
+
+## Serve a graph
+
+Register a [graph](/tutorials/graphs) with `graph(...)`. Its input is its state record, as a JSON object:
+
+```bash
+curl -s http://127.0.0.1:8080/v1/runs \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"target": "review", "input": {"topic": "archiving", "draft": "", "attempts": 0}}'
+```
+
+A graph step that needs approval appears in `pending` like a tool call: `tool` is the node's name, and `arguments` is the state it would receive.
+
+## Before you go to production
+
+- **Authenticate.** Use `Authenticator.bearer(...)` with your identity system. Without an authenticator, the server only starts on the local machine.
+- **Decide who may do what.** By default, only the user who started a run can see or act on it. Pass a [`RunAccess`](/integrations/server/http-server#access-to-runs) to let, say, a support team approve.
+- **Use a durable store**, so runs survive a restart. Runs that were running come back as `interrupted`, and `POST /v1/runs/{runId}/resume` continues them.
+- **Run one server process per store.** Two servers on one store aren't supported yet.
+- **Put a reverse proxy in front** for TLS, timeouts and rate limits.
+- **Connect traces**, so a client's trace continues into the run: see [Traces](/integrations/server/http-server#traces).

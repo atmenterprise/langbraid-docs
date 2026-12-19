@@ -1,0 +1,194 @@
+---
+title: "Server API"
+description: "Every endpoint of langbraid-server's HTTP API: requests, responses, status codes and errors."
+icon: "server"
+---
+
+This is the HTTP API that [`langbraid-server`](/integrations/server/http-server) serves. Its machine-readable description is [`spec/server.openapi.json`](https://github.com/atmenterprise/langbraid/blob/main/spec/server.openapi.json), which a running server also serves at `/v1/openapi.json`. For a walkthrough, see [Serve agents over HTTP](/tutorials/server).
+
+## Conventions
+
+- **Authentication.** Send `Authorization: Bearer <token>`, or whatever your application's `Authenticator` checks. Requests it doesn't accept get 401.
+- **Bodies.** POST bodies are JSON objects of at most 1 MiB, sent with `Content-Type: application/json`.
+- **Unknown values.** Clients must accept run statuses, event types and fields they don't know.
+- **Captured values.** `output` and `error` are [captured values](/reference/run-record-format#captured-values): `{"state": "recorded", "value": ...}`, or `redacted` or `not_recorded` with no value.
+
+## Endpoints
+
+| Method and path | Does | Success |
+| --- | --- | --- |
+| `GET /v1/openapi.json` | Returns the OpenAPI description | 200 |
+| `GET /v1/targets` | Lists the agents and graphs you may start | 200 |
+| `POST /v1/runs` | Starts a run | 201, or 200 for a repeated idempotency key |
+| `GET /v1/runs/{runId}` | Returns a run's status | 200 |
+| `GET /v1/runs/{runId}/events` | Streams the run's events | 200 |
+| `GET /v1/runs/{runId}/decisions` | Lists the calls the run waits for | 200 |
+| `POST /v1/runs/{runId}/decisions` | Decides on calls and resumes the run | 202 |
+| `POST /v1/runs/{runId}/resume` | Continues an interrupted run | 202 |
+| `POST /v1/runs/{runId}/cancel` | Cancels a running run | 202 |
+| `GET /v1/runs/{runId}/record` | Returns the run record | 200 |
+| `GET /v1/runs/{runId}/timeline` | Returns the run as text, for people | 200 |
+| `GET /v1/runs/{runId}/graph` | Returns the run's calls and what caused them | 200 |
+
+## Targets
+
+`GET /v1/targets` returns the agents and graphs the user may start:
+
+```json
+[{"name": "writer", "kind": "agent"}, {"name": "orders", "kind": "graph"}]
+```
+
+## Start a run
+
+`POST /v1/runs`
+
+```json
+{"target": "orders", "input": {"item": "tea", "draft": "", "notes": []}}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `target` | The agent's or graph's name |
+| `input` | A string for an agent; the state, as a JSON object, for a graph |
+
+| Header | Meaning |
+| --- | --- |
+| `Idempotency-Key` | Optional, 1 to 255 characters. The same request with the same key returns the run the key started, with 200, even after a restart. Keys belong to the user who sent them. |
+
+The answer is the [run](#the-run), with its URL in `Location`.
+
+## The run
+
+`GET /v1/runs/{runId}`, and the answer to a start:
+
+```json
+{
+  "id": "run-7f3c",
+  "target": "orders",
+  "status": "awaiting_decision",
+  "pending": [
+    {"callId": "3", "tool": "publish", "arguments": {"item": "tea"},
+     "reason": "approval_required", "askedBy": "orders"}
+  ]
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `id`, `target` | The run, and the agent or graph it runs |
+| `status` | See below |
+| `pending` | When `awaiting_decision`: the calls it waits for |
+| `output` | Captured. The answer, when `completed`. |
+| `error` | Captured. Why it failed, when `failed`. |
+| `limit` | When `limit_reached`: `name`, `allowed` and `used`, as in the run record |
+| `usage`, `cost` | As in the run record |
+
+| Status | Means |
+| --- | --- |
+| `running` | A segment of the run is running in this server |
+| `awaiting_decision` | Paused until a person decides |
+| `completed`, `limit_reached`, `failed`, `cancelled` | Finished |
+| `interrupted` | The server stopped while the run ran. Resume it. |
+
+### Pending calls
+
+`GET /v1/runs/{runId}/decisions` returns only the pending calls, as `{"pending": [...]}`. Each has:
+
+| Field | Meaning |
+| --- | --- |
+| `callId` | The ID to decide on |
+| `tool` | The tool, or the graph step, that waits |
+| `arguments` | What it would run with: a tool's arguments, or a step's state |
+| `reason` | `approval_required`, or `outcome_unknown` if the run stopped while the call ran |
+| `askedBy` | The agent or graph that asked, when a nested run waits |
+
+## Events
+
+`GET /v1/runs/{runId}/events` streams [server-sent events](https://html.spec.whatwg.org/multipage/server-sent-events.html):
+
+```text
+id: 4
+event: tool_started
+data: {"version":"0.1-draft","runId":"run-7f3c","sequence":4,"type":"tool_started","tool":"lookup",...}
+
+event: end
+data: {"id":"run-7f3c","target":"orders","status":"awaiting_decision","pending":[...]}
+```
+
+| Parameter | Meaning |
+| --- | --- |
+| `Last-Event-ID` header, or `?after=` | Continue after this event ID. Nothing is repeated or lost. |
+
+- Each event's data is in the [run event JSON format](/reference/run-events#json-format).
+- Kept events have IDs such as `17`. Text and reasoning deltas have IDs such as `17.3`, and are kept only until their message completes.
+- When a message completes, a `text` or `reasoning` event holds its whole text. It replaces the deltas of the same `runId` and `operationId` that the client saw.
+- Events of nested agents and graphs come in the same stream, with their own `runId`.
+- While a run runs, the server sends a comment every 15 seconds to keep the connection open.
+- The stream ends with an `end` event, which has no ID, when the run stops running: it finished, paused, or the server stopped. Its data is the run.
+- Disconnecting never cancels a run.
+
+## Decide
+
+`POST /v1/runs/{runId}/decisions`
+
+```json
+{
+  "decisions": [
+    {"callId": "3", "outcome": "approve"},
+    {"callId": "4", "outcome": "reject", "reason": "Wrong customer"},
+    {"callId": "5", "outcome": "replace_arguments", "arguments": {"item": "coffee"}}
+  ]
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `callId` | A call from `pending` |
+| `outcome` | `approve`, `reject` or `replace_arguments` |
+| `reason` | Optional. For a rejection, it is sent to the model. |
+| `arguments` | Required for `replace_arguments`: what to run with instead |
+
+- Send at least one decision. Calls left undecided wait again.
+- The authenticated user is recorded as the person who decided. A `decidedBy` field is ignored.
+- A decision about a call that isn't waiting, or a second decision about the same call, gets 409.
+
+## Resume and cancel
+
+| Endpoint | Accepted when |
+| --- | --- |
+| `POST /v1/runs/{runId}/resume` | The run is `interrupted`. Calls that finished aren't repeated, and a side effect whose outcome is unknown waits for a decision. |
+| `POST /v1/runs/{runId}/cancel` | The run is running |
+
+Otherwise they get 409.
+
+## Records
+
+| Endpoint | Returns |
+| --- | --- |
+| `GET /v1/runs/{runId}/record` | The [run record](/reference/run-record-format), as JSON |
+| `GET /v1/runs/{runId}/timeline` | The run's [timeline](/tutorials/run-records#read-it-as-a-timeline), as text |
+| `GET /v1/runs/{runId}/graph` | The [run graph](/tutorials/run-records#run-graph) as JSON, or as Mermaid with `?format=mermaid` |
+
+## Errors
+
+Errors have a JSON body:
+
+```json
+{"error": "conflict", "message": "Run run-7f3c is not awaiting a decision"}
+```
+
+| Status | `error` | When |
+| --- | --- | --- |
+| 400 | `bad_request` | The body isn't valid JSON or doesn't fit the request, such as an unknown target, an input of the wrong kind, or no decisions |
+| 401 | `unauthenticated` | The authenticator didn't accept the request |
+| 403 | `forbidden` | You may see the run, but not do this to it |
+| 404 | `not_found` | No such run, or you may not see it. The server doesn't say which. |
+| 405 | `method_not_allowed` | Wrong HTTP method for the path |
+| 409 | `conflict` | The run isn't in a state that allows this, such as a decision made twice |
+| 413 | `too_large` | The body is over 1 MiB |
+| 415 | `unsupported_media_type` | A POST without `Content-Type: application/json` |
+| 422 | `idempotency_key_reused` | The idempotency key was used for a different request |
+| 429 | `too_many_runs` | The server already runs `maxRunningRuns` run segments |
+| 500 | `internal` | The server failed |
+
+Readers should rely on the status and `error`, not on `message`, whose text can change.
