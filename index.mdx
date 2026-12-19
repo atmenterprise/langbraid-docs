@@ -29,6 +29,9 @@ String answer = agent.call("What is the weather in Leeds?");
   <Card title="Agents first" icon="robot" href="/tutorials/agents">
     One agent loop, built with a builder. No chains, expression language or generated proxies.
   </Card>
+  <Card title="Graphs" icon="diagram-project" href="/tutorials/graphs">
+    Combine agents and steps with routes, loops and parallel branches, checked when built and drawn as Mermaid.
+  </Card>
   <Card title="Tools are functions" icon="wrench" href="/tutorials/tools">
     A Java record describes the input. LangBraid makes the JSON Schema and checks the model's arguments.
   </Card>
@@ -45,7 +48,13 @@ String answer = agent.call("What is the weather in Leeds?");
     Export each run as versioned JSON, a readable timeline or a graph of what caused each call.
   </Card>
   <Card title="Observable" icon="chart-line" href="/tutorials/observability">
-    OpenTelemetry traces and metrics, sent to any collector or backend.
+    OpenTelemetry traces and metrics, sent to any collector or backend, in one trace across languages.
+  </Card>
+  <Card title="Any language" icon="globe" href="/integrations/server/http-server">
+    Tools from MCP servers in any language. An HTTP server and a Python client to run agents from elsewhere.
+  </Card>
+  <Card title="Fallback and costs" icon="coins" href="/tutorials/fallback-and-costs">
+    Fall back to another model, record what each call cost, and stop a run before it costs too much.
   </Card>
   <Card title="Testable offline" icon="flask" href="/tutorials/testing">
     A scripted model, record and replay, and contract tests for providers and stores.

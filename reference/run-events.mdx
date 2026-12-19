@@ -10,7 +10,7 @@ Pass a `Consumer<RunEvent>` to `run` or `resume` to receive events as they happe
 
 | Event | Fields | Sent when |
 | --- | --- | --- |
-| `RunStarted` | `agentName`, `resumed` | A run starts or resumes |
+| `RunStarted` | `agentName`, `resumed` | A run starts or resumes. For a graph, `agentName` is the graph's name. |
 | `ReasoningDelta` | `text` | The model streams some of its reasoning |
 | `TextDelta` | `text` | The model streams some of its answer |
 | `AttemptDiscarded` | | A model call is retried: discard the text streamed by this call so far |
@@ -19,6 +19,8 @@ Pass a `Consumer<RunEvent>` to `run` or `resume` to receive events as they happe
 | `ToolFinished` | `toolName`, `status` | A tool finishes: `SUCCEEDED`, `FAILED` or `REJECTED` |
 | `DecisionRequested` | `pending` | A tool call waits for a person |
 | `RunFinished` | `status` | The run ends or pauses: `COMPLETED`, `AWAITING_DECISION`, `LIMIT_REACHED`, `CANCELLED` or `FAILED` |
+| `StepStarted` | `node` | A [graph](/tutorials/graphs) node is about to run |
+| `StepFinished` | `node`, `next` | A graph node returned a new state. `next` is where the graph goes, or `END`. |
 
 New events may be added in later versions. Always handle unknown ones, for example with a `default` branch.
 
@@ -34,7 +36,7 @@ Every event has a `header()`, with shortcuts on the event itself:
 | `callId` | `callId()` | The model or tool call it is about, or null if it is about the whole run |
 | `parentCallId` | `parentCallId()` | The call that contains this one, or null. It can belong to the run that called this one. |
 
-Events from agents called as tools arrive in the same stream under their own run ID, with `parentCallId` set to the calling tool call.
+Events from agents and graphs called as tools, and from agents a graph runs, arrive in the same stream under their own run ID, with `parentCallId` set to the calling tool call.
 
 ## Delivery
 
@@ -59,7 +61,7 @@ agent.run(input, event -> sse.send(RunEventJson.write(event)));
 | --- | --- |
 | `version` | Format version, `0.1-draft` |
 | `runId`, `sequence`, `at` | From the header |
-| `type` | `run_started`, `reasoning_delta`, `text_delta`, `attempt_discarded`, `message_completed`, `tool_started`, `tool_finished`, `decision_requested`, `run_finished` |
+| `type` | `run_started`, `reasoning_delta`, `text_delta`, `attempt_discarded`, `message_completed`, `tool_started`, `tool_finished`, `decision_requested`, `run_finished`, `step_started`, `step_finished` |
 | `operationId` | `callId` |
 | `parentId` | `parentCallId` |
 | `agent`, `resumed` | `run_started` |
@@ -68,5 +70,17 @@ agent.run(input, event -> sse.send(RunEventJson.write(event)));
 | `tool` | `tool_started`, `tool_finished`, `decision_requested` |
 | `status` | `tool_finished`, `run_finished`, in lower case |
 | `reason` | `decision_requested`: `approval_required` or `outcome_unknown` |
+| `node` | `step_started`, `step_finished` |
+| `next` | `step_finished` |
+
+### Fields added by the server
+
+The [HTTP server](/integrations/server/http-server#follow-a-run) adds to these:
+
+| JSON field or type | Meaning |
+| --- | --- |
+| `id` | Where the event is in the run's stream, to send back as `Last-Event-ID`. A kept event has an ID such as `17`; a text or reasoning delta has one such as `17.3`. |
+| `text` event | Sent when a message completes: its whole text. It replaces the `text_delta` events of the same `runId` and `operationId` that a client saw. |
+| `reasoning` event | The same, for the message's reasoning |
 
 Readers must ignore event types and fields they don't know. The schema is `spec/run-event.schema.json` in the repository, with example files.

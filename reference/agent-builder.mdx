@@ -12,14 +12,15 @@ Create a builder with `Agent.builder(name)`. Only a model is required.
 | --- | --- | --- |
 | `model(ChatModel)` | **Required** | See [Model providers](/integrations/models/overview) |
 | `instructions(String)` | None | The system prompt, sent unchanged |
-| `tools(Tool...)` | None | Adds to any tools already added. Names must be unique. |
+| `tools(Tool...)`, `tools(Collection<Tool>)` | None | Adds to any tools already added. Names must be unique. |
 | `toolProvider(ToolProvider)` | None | Adds a source of tools, asked once at the start of each run |
 | `output(Class<O extends Record>)` | Text | Returns an `AgentBuilder<O>`: the agent answers with this record |
 | `maxOutputRepairs(int)` | 1 | How often the model may correct an answer of the wrong type |
 | `maxOutputTokens(int)` | 16,000 | The most tokens the model may write in one call |
 | `sequentialTools()` | Parallel | Runs a turn's tool calls one after another |
 | `holdTextUntilChecked()` | Off | Streams text only after interceptors and output checks accept it |
-| `limits(Limits)` | `Limits.defaults()` | 20 model calls, no token limit, 10 minutes, depth 3 |
+| `limits(Limits)` | `Limits.defaults()` | 20 model calls, no token limit, 10 minutes, depth 3, no cost limit |
+| `prices(Prices)` | `Prices.none()` | What models cost, for [costs and cost limits](/tutorials/fallback-and-costs) |
 | `retryPolicy(RetryPolicy)` | `RetryPolicy.defaults()` | 3 attempts, first delay 1 second, doubling |
 | `prompts(Prompts)` | `Prompts.DEFAULTS` | The text LangBraid itself sends to the model |
 | `interceptModel(ModelInterceptor)` | None | The first added is outermost |
@@ -40,6 +41,7 @@ Create a builder with `Agent.builder(name)`. Only a model is required.
 | A name in `requireApproval` matches no tool (checked when the agent has no tool provider) | `IllegalArgumentException` |
 | An output record with a field type LangBraid can't describe | `IllegalArgumentException` |
 | `maxOutputTokens` below 1, or `maxOutputRepairs` below 0 | `IllegalArgumentException` |
+| A cost limit, and no price for the model or one of its fallbacks | `IllegalArgumentException` |
 
 ## Agent
 
@@ -53,7 +55,7 @@ Create a builder with `Agent.builder(name)`. Only a model is required.
 | `resume(runId)` | `RunResult<T>` | See what a run is waiting for, or continue it after a crash |
 | `resume(runId, decisions)` | `RunResult<T>` | Continue a paused run with decisions |
 | `resume(runId, decisions, RunOptions)` | `RunResult<T>` | Continue with options |
-| `asTool(description)` | `Tool` | Let another agent call this one |
+| `asTool(description)` | `Tool` | Let another agent call this one. If this agent pauses for approval, so does the caller. |
 | `runRecord(runId)` | `RunRecord` | Export a run from this agent's store |
 
 Runs execute on the calling thread. An agent is immutable and thread-safe: use one agent for many runs at once.
@@ -69,7 +71,6 @@ Runs execute on the calling thread. An agent is immutable and thread-safe: use o
 | `call`, `run`, `resume` | `RunStoreException` | The store couldn't read or write |
 | `resume` | `IllegalArgumentException` | The run is unknown or belongs to another agent, or a decision doesn't match a pending call |
 | `resume` | `ChangedAgentException` | The agent changed since the run started, and the options don't allow it |
-| `asTool` | `IllegalStateException` | The agent requires approval for any tool |
 | `runRecord` | `IllegalArgumentException` | The store doesn't have the run |
 
 Resuming a finished run returns its result again, or throws if it failed.
@@ -80,6 +81,7 @@ Resuming a finished run returns its result again, or throws if it failed.
 RunOptions options = RunOptions.defaults()
         .withEvents(event -> { /* ... */ })
         .withCancellation(cancellation)
+        .withRunId(new RunId("order-42"))
         .allowingChangedAgent();
 ```
 
@@ -87,6 +89,7 @@ RunOptions options = RunOptions.defaults()
 | --- | --- |
 | `withEvents(Consumer<RunEvent>)` | Streams [events](/reference/run-events) |
 | `withCancellation(Cancellation)` | Lets another thread cancel the run |
+| `withRunId(RunId)` | Gives a new run this ID instead of a random one. Ignored when resuming. |
 | `allowingChangedAgent()` | Lets `resume` continue after the agent's instructions, tools or output type changed |
 
 ## Limits and RetryPolicy
@@ -96,9 +99,21 @@ Limits limits = Limits.defaults()
         .withMaxModelCalls(10)
         .withMaxTokens(50_000)
         .withMaxDuration(Duration.ofMinutes(2))
-        .withMaxDepth(2);
+        .withMaxDepth(2)
+        .withMaxCost("2.50");
 
 RetryPolicy retries = new RetryPolicy(5, Duration.ofMillis(500));   // or RetryPolicy.none()
 ```
 
 See [Limits, retries and cancellation](/tutorials/limits-retries-cancellation).
+
+## Graph
+
+`Graph.builder(name, stateType)` builds a [graph](/tutorials/graphs). A `Graph` has the same `call`, `run`, `resume`, `asTool` and `runRecord` methods as an `Agent`, and also:
+
+| Method | Returns |
+| --- | --- |
+| `toMermaid()`, `toMermaid(RunRecord)` | The graph as Mermaid, optionally with a run drawn on top |
+| `toJson()` | The graph's definition, in the format of `spec/graph.schema.json` |
+| `readState(json)` | A state record read from JSON |
+| `stateSchemaJson()` | The JSON Schema of the state record |

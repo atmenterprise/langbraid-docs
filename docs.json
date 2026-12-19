@@ -5,7 +5,7 @@
   "name": "LangBraid",
   "description": "Agents in Java that pause, resume and explain themselves.",
   "banner": {
-    "content": "**LangBraid 0.1.0 is out** and on Maven Central. [Read the release notes](/reference/release-notes).",
+    "content": "**LangBraid 0.1.1 is out**, with graphs, MCP tools, an HTTP server and a Python client. [Read the release notes](/reference/release-notes).",
     "dismissible": true
   },
   "colors": {
@@ -69,7 +69,9 @@
               "tutorials/approvals",
               "tutorials/durable-runs",
               "tutorials/multi-agent",
+              "tutorials/graphs",
               "tutorials/limits-retries-cancellation",
+              "tutorials/fallback-and-costs",
               "tutorials/interceptors",
               "tutorials/prompts",
               "tutorials/run-records",
@@ -103,6 +105,19 @@
             ]
           },
           {
+            "group": "Tools",
+            "pages": [
+              "integrations/tools/mcp"
+            ]
+          },
+          {
+            "group": "Server and clients",
+            "pages": [
+              "integrations/server/http-server",
+              "integrations/server/python-client"
+            ]
+          },
+          {
             "group": "Run stores",
             "pages": [
               "integrations/stores/in-memory",
@@ -112,7 +127,8 @@
           {
             "group": "Observability",
             "pages": [
-              "integrations/observability/opentelemetry"
+              "integrations/observability/opentelemetry",
+              "integrations/observability/collectors"
             ]
           }
         ]

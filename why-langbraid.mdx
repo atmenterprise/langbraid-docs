@@ -24,6 +24,7 @@ LangBraid answers common complaints about LangChain-style frameworks. Each answe
 5. Every run records enough evidence to be explained later: what was sent, what came back, who decided and what happened next.
 6. Output and progress can be streamed from any run.
 7. Telemetry uses OpenTelemetry and can go to any compatible collector or backend.
+8. Agents written in Java can be used from other languages, and can use tools written in them.
 
 ## When to use LangBraid
 
@@ -38,9 +39,9 @@ LangBraid suits you when:
 
 Be honest with yourself about these cases:
 
-- **You need retrieval pipelines, vector stores or document loaders out of the box.** LangBraid doesn't include them. Search is a [tool](/tutorials/tools) that you write. [LangChain4j](https://docs.langchain4j.dev) and Spring AI have many such integrations.
+- **You need retrieval pipelines, vector stores or document loaders out of the box.** LangBraid doesn't include them yet; retrieval and memory interfaces are [planned](/reference/roadmap). Today, search is a [tool](/tutorials/tools) that you write, or a tool from an [MCP server](/integrations/tools/mcp). [LangChain4j](https://docs.langchain4j.dev) and Spring AI have many such integrations.
 - **You need many model providers today.** LangBraid supports five. Others can be added as a [`ChatModel`](/developer/custom-model-provider), but you have to write them.
-- **You need a stable API now.** LangBraid is pre-1.0: its first release is 0.1.0, and minor releases can still change the API. See [Stability and versioning](/reference/stability).
+- **You need a stable API now.** LangBraid is pre-1.0: the latest release is 0.1.1, and minor releases can still change the API. See [Stability and versioning](/reference/stability).
 - **You need image, audio or video generation.** These are out of scope.
 
 ## Compared with LangChain4j
@@ -51,7 +52,8 @@ Both are Java frameworks for LLM applications. They make different trade-offs.
 | --- | --- | --- |
 | Main abstraction | `Agent`, built with a builder | AI Services (annotated interfaces) and low-level model APIs |
 | Focus | Durable, approvable and explainable agent runs | Breadth of integrations and application building blocks |
-| Integrations | Five model providers, PostgreSQL, OpenTelemetry | Many model providers, embedding stores and framework integrations |
+| Integrations | Five model providers, PostgreSQL, OpenTelemetry, MCP tools | Many model providers, embedding stores and framework integrations |
+| Other languages | An HTTP server and a Python client; MCP tools in any language | |
 | Retrieval (RAG) | Write it as a tool | Built-in RAG support |
 
 Check the [LangChain4j documentation](https://docs.langchain4j.dev) for its current features: it changes quickly.

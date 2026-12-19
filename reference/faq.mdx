@@ -11,16 +11,22 @@ icon: "circle-question"
     Building LLM agents in Java that call tools, can pause for a person's approval, survive a crash, and can be tested without calling a model. See [Why LangBraid](/why-langbraid).
   </Accordion>
   <Accordion title="Is it ready for production?">
-    Not yet. 0.1.0, the first release, is pre-1.0, so the API can still change. Four of the five providers' contract tests also still need recording against the live services. Try it, and [report what you find](https://github.com/atmenterprise/langbraid/issues).
+    Not yet. LangBraid is pre-1.0, so the API can still change. Four of the five providers' contract tests also still need recording against the live services. Try it, and [report what you find](https://github.com/atmenterprise/langbraid/issues).
   </Accordion>
   <Accordion title="How is it different from LangChain4j or Spring AI?">
     LangBraid does less, on purpose. It has one agent loop instead of chains, no hidden prompts, and no retrieval pipeline or vector stores. In return, every run is journaled so it can pause and resume safely, every step is recorded in a documented format, and agents can be tested offline with scripted models. If you need many integrations, use one of those frameworks; LangBraid tools can call into them.
+  </Accordion>
+  <Accordion title="When should I use a graph instead of an agent?">
+    When the order of the work is known in advance and should be checked, drawn and resumable: for example draft, review, then publish. When a model should decide what to do next, use an agent with tools. See [Graphs](/tutorials/graphs).
+  </Accordion>
+  <Accordion title="Can I use it from Python or another language?">
+    Yes. Agents and graphs run in Java, and `langbraid-server` serves them over HTTP. The [Python client](/integrations/server/python-client) starts, streams, approves and inspects runs. Other languages can use the [OpenAPI description](/integrations/server/http-server).
   </Accordion>
   <Accordion title="Does it work with Spring Boot?">
     Yes. LangBraid is a plain library: create agents as beans, with your `DataSource` for `PostgresRunStore` and your `OpenTelemetry` for `OpenTelemetryObserver`. A Spring Boot starter is on the [roadmap](/reference/roadmap).
   </Accordion>
   <Accordion title="What licence is it under?">
-    The [GNU General Public License v3.0](https://github.com/atmenterprise/langbraid/blob/main/LICENSE). Check what it means for your application before you depend on it.
+    The [Apache License 2.0](https://github.com/atmenterprise/langbraid/blob/main/LICENSE), from 0.1.1. Version 0.1.0 was released under the GNU General Public License v3.0.
   </Accordion>
 </AccordionGroup>
 
@@ -36,8 +42,11 @@ icon: "circle-question"
   <Accordion title="Why does my agent fail to build with 'does not support them'?">
     The agent has tools, or a typed output that needs the answer tool, and the model doesn't report `TOOLS`. Choose a model that supports tools, or for Hugging Face, turn `tools(true)` on if the model really does.
   </Accordion>
+  <Accordion title="Can I fall back to another model, or cap what a run costs?">
+    Yes. `FallbackModel` tries models in order, and `Limits.withMaxCost` stops a run before it would cost more than you allow, using prices you supply. See [Fallback models and costs](/tutorials/fallback-and-costs).
+  </Accordion>
   <Accordion title="Can I use my Claude subscription?">
-    Not in 0.1.0: providers use API keys. A separate Claude Code runtime for a developer's own local use is planned, subject to Anthropic's terms.
+    No: providers use API keys. A separate Claude Code runtime for a developer's own local use is planned, subject to Anthropic's terms.
   </Accordion>
 </AccordionGroup>
 
@@ -49,6 +58,12 @@ icon: "circle-question"
   </Accordion>
   <Accordion title="Can a person approve a tool call days later?">
     Yes, with a durable store such as `PostgresRunStore`. The run pauses and returns `AwaitingDecision`; nothing is held in memory. Resume it from any process with the same store. See [Approvals](/tutorials/approvals).
+  </Accordion>
+  <Accordion title="Can an agent used as a tool ask for approval?">
+    Yes, from 0.1.1. Its pause pauses the calling run, and `PendingDecision.askedBy` names the agent that asked. See [Multi-agent systems](/tutorials/multi-agent#approval-in-nested-runs).
+  </Accordion>
+  <Accordion title="Can I use tools written in Python, Go or another language?">
+    Yes. Serve them from an MCP server and add it with `langbraid-mcp`. Only tools you allow are offered, and each is a `SIDE_EFFECT` unless you rate it. See [MCP servers](/integrations/tools/mcp).
   </Accordion>
   <Accordion title="What happens if my process crashes while a tool is running?">
     On resume, read-only and idempotent tools run again; a side-effect tool waits for a person to decide, because nobody knows whether it took effect. See [Durable runs](/tutorials/durable-runs).

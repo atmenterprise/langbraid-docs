@@ -106,7 +106,26 @@ Most examples take the provider as their first argument, optionally followed by 
 
     If the collector is down, the run is unaffected and export errors are only logged.
   </Accordion>
+  <Accordion title="A graph: parallel branches, a loop and approval" icon="diagram-project">
+    `graph.GraphExample` is a longer version of the [graphs](/tutorials/graphs) tutorial. Two branches gather notes at the same time, an agent writes a draft until it is short enough, and publishing waits for approval. It prints the graph as Mermaid before it runs, and again with the run drawn on top.
+
+    ```bash
+    mvn -q -pl examples exec:java \
+      -Dexec.mainClass=uk.appsthatmatter.langbraid.examples.graph.GraphExample \
+      -Dexec.args="ollama"
+    ```
+  </Accordion>
 </AccordionGroup>
+
+## Other languages
+
+These are outside the Maven build:
+
+| Folder | Contents |
+| --- | --- |
+| [`examples/mcp-tools`](https://github.com/atmenterprise/langbraid/tree/main/examples/mcp-tools) | MCP tools in Python, Go and Rust, called from a Java agent. See [MCP servers](/integrations/tools/mcp#tools-in-other-languages). |
+| [`examples/telemetry`](https://github.com/atmenterprise/langbraid/tree/main/examples/telemetry) | A Python client and an instrumented Python MCP tool that share one trace with the Java agent. See [Collectors and cross-language traces](/integrations/observability/collectors#across-languages). |
+| [`clients/python`](https://github.com/atmenterprise/langbraid/tree/main/clients/python) | The [Python client](/integrations/server/python-client) and its tests |
 
 ## Provider examples
 
@@ -137,6 +156,7 @@ The provider examples take the model name as their first argument, instead of th
 | `quickstart` | `QuickstartExample` |
 | `streaming` | `StreamingExample` |
 | `approval` | `ApprovalExample` |
+| `graph` | `GraphExample` |
 | `telemetry` | `TelemetryExample` |
 | `providers` | One example of a native feature for each provider |
 | `support` | `Models`, which picks the model from the command line |

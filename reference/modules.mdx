@@ -16,7 +16,7 @@ All modules share the group ID `uk.appsthatmatter.langbraid` and one version. Im
     <dependency>
       <groupId>uk.appsthatmatter.langbraid</groupId>
       <artifactId>langbraid-bom</artifactId>
-      <version>0.1.0</version>
+      <version>0.1.1</version>
       <type>pom</type>
       <scope>import</scope>
     </dependency>
@@ -29,7 +29,7 @@ All modules share the group ID `uk.appsthatmatter.langbraid` and one version. Im
 | Artifact | Contains | Main classes | Depends on |
 | --- | --- | --- | --- |
 | `langbraid-bom` | Versions of every module | | |
-| `langbraid-core` | Agents, tools, the agent loop, journal, run records | `Agent`, `Tools`, `RunResult`, `RunRecordExporter` | SLF4J, Jackson 2 |
+| `langbraid-core` | Agents, graphs, tools, the agent loop, journal, fallback, cost limits, run records | `Agent`, `Graph`, `Tools`, `FallbackModel`, `Prices`, `RunResult`, `RunRecordExporter` | SLF4J, Jackson 2 |
 | `langbraid-test` | Scripted models, record and replay, contract tests | `ScriptedModel`, `RecordingModel`, `ReplayModel`, `ChatModelContract`, `RunStoreContract` | core, JUnit 5, a JSON Schema validator |
 | `langbraid-anthropic` | Claude | `ClaudeModel` | core, Anthropic Java SDK |
 | `langbraid-openai` | OpenAI, through the Responses API | `OpenAiModel` | core, OpenAI Java SDK |
@@ -37,7 +37,10 @@ All modules share the group ID `uk.appsthatmatter.langbraid` and one version. Im
 | `langbraid-ollama` | Local models with Ollama | `OllamaModel` | core (JDK HTTP client) |
 | `langbraid-huggingface` | Hugging Face Inference Providers and compatible servers | `HuggingFaceModel` | core (JDK HTTP client) |
 | `langbraid-postgres` | Durable run store in PostgreSQL | `PostgresRunStore` | core, JDBC driver of your choice |
-| `langbraid-otel` | OpenTelemetry traces and metrics | `OpenTelemetryObserver` | core, OpenTelemetry API |
+| `langbraid-otel` | OpenTelemetry traces and metrics, and trace context across processes | `OpenTelemetryObserver`, `TraceContext` | core, OpenTelemetry API |
+| `langbraid-otel-setup` | An optional helper that sets up OTLP export | `OtlpTelemetry` | otel, OpenTelemetry SDK autoconfigure, OTLP exporter |
+| `langbraid-mcp` | Tools from MCP servers | `McpServers` | core, MCP Java SDK |
+| `langbraid-server` | An HTTP API for agents and graphs, with server-sent event streams | `LangbraidServer`, `Authenticator`, `RunAccess` | core (JDK HTTP server) |
 
 ## Java module names
 
@@ -54,6 +57,9 @@ Each jar declares an automatic module name, which is its root package:
 | `langbraid-huggingface` | `uk.appsthatmatter.langbraid.huggingface` |
 | `langbraid-postgres` | `uk.appsthatmatter.langbraid.postgres` |
 | `langbraid-otel` | `uk.appsthatmatter.langbraid.otel` |
+| `langbraid-otel-setup` | `uk.appsthatmatter.langbraid.otel.setup` |
+| `langbraid-mcp` | `uk.appsthatmatter.langbraid.mcp` |
+| `langbraid-server` | `uk.appsthatmatter.langbraid.server` |
 
 In a modular application, open the packages that hold your tool input and output records to `uk.appsthatmatter.langbraid.core`, which reads them by reflection. See [Installation](/installation).
 
@@ -65,4 +71,6 @@ Only packages without `internal` in their name are public API. Classes in `inter
 
 - Java 21 or later.
 - `langbraid-postgres`: tests run against PostgreSQL 17. Add a JDBC driver, such as `org.postgresql:postgresql`.
-- `langbraid-otel`: an OpenTelemetry SDK, set up by your application.
+- `langbraid-otel`: an OpenTelemetry SDK, set up by your application or by `langbraid-otel-setup`.
+- `langbraid-mcp`: for `stdio` servers, the commands they run, such as `uvx` or `npx`.
+- The [Python client](/integrations/server/python-client): Python 3.10 or later. It isn't a Maven artifact.
